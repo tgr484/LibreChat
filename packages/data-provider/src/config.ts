@@ -2141,6 +2141,10 @@ export type TStartupConfig = {
   dochubAgents?: TDochubAgentsStartup;
   /** Endpoints whose chats offer the reasoning choice (auto / on / off). */
   thinkingEndpoints?: string[];
+  /** DocValidator integration is on: gates the view, the sidebar and the model-menu entry. */
+  docvalidatorEnabled?: boolean;
+  /** Public DocValidator web UI, used to build links to validation runs. */
+  docvalidatorWebURL?: string;
 };
 
 export type TDochubAgentsStartup = {
@@ -2491,6 +2495,26 @@ export const dochubSchema = z.object({
 
 export type TDochubConfig = DeepPartial<z.infer<typeof dochubSchema>>;
 
+/**
+ * DocValidator — the corporate package-validation service. The fork's adapter
+ * uploads chat attachments to it over REST (service Bearer + per-user
+ * identity), the `/docvalidator` view drives runs; the service's MCP server
+ * gives the agent the same actions in chat.
+ */
+export const docvalidatorSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** Service address inside the compose network, e.g. `http://docvalidator:8000`. */
+  baseURL: z.string().optional(),
+  allowedAddresses: allowedAddressesSchema,
+  /** Service Bearer for the adapter's REST calls (`Authorization: Bearer …`). */
+  serviceToken: z.string().optional(),
+  /** Public web UI used to build run links. */
+  webURL: z.string().optional(),
+  requestTimeoutMs: z.number().int().positive().default(60000),
+});
+
+export type TDocvalidatorConfig = DeepPartial<z.infer<typeof docvalidatorSchema>>;
+
 export const summarizationTriggerSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('token_ratio'),
@@ -2769,6 +2793,7 @@ export const configSchema = z.object({
   langfuse: langfuseConfigSchema.optional(),
   memory: memorySchema.optional(),
   dochub: dochubSchema.optional(),
+  docvalidator: docvalidatorSchema.optional(),
   thinking: thinkingSchema.optional(),
   summarization: summarizationConfigSchema.optional(),
   skillSync: skillSyncConfigSchema,

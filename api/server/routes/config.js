@@ -329,6 +329,15 @@ router.get('/', async function (req, res) {
       payload.dochubAgents = dochubAgents;
     }
 
+    /* Conjunction on purpose: attachment routing needs the MCP server too, so a
+     * half-enabled UI (view without the chat tools) is worse than none. */
+    if (appConfig?.docvalidator?.enabled && appConfig?.mcpConfig?.docvalidator) {
+      payload.docvalidatorEnabled = true;
+      if (appConfig.docvalidator.webURL) {
+        payload.docvalidatorWebURL = appConfig.docvalidator.webURL;
+      }
+    }
+
     const buildInfo = buildBuildInfoPayload(appConfig?.interfaceConfig);
     if (buildInfo) {
       payload.buildInfo = buildInfo;
