@@ -31,6 +31,12 @@ COPY --chown=node:node packages/data-provider/package.json ./packages/data-provi
 COPY --chown=node:node packages/data-schemas/package.json ./packages/data-schemas/package.json
 COPY --chown=node:node packages/api/package.json ./packages/api/package.json
 
+# TEST-BENCH ONLY: rnt-proxy режет cdn.sheetjs.com (403), а xlsx берётся оттуда напрямую
+# (SheetJS не публикуется в npm). Тарбалл лежит в контексте сборки, sha512 совпадает с
+# package-lock.json; URL меняется на file://. Вернуть перед PR в main.
+COPY xlsx-0.20.3.tgz /tmp/xlsx-0.20.3.tgz
+RUN sed -i 's|https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz|file:///tmp/xlsx-0.20.3.tgz|g' package-lock.json api/package.json
+
 RUN \
     # Allow mounting of these files, which have no default
     touch .env ; \
