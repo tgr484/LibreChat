@@ -10,8 +10,11 @@ RUN apk add --no-cache python3 py3-pip uv
 # Set environment variable to use jemalloc
 ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2
 
-# Add `uv` for extended MCP support
-COPY --from=ghcr.io/astral-sh/uv:0.9.5-python3.12-alpine /usr/local/bin/uv /usr/local/bin/uvx /bin/
+# Add `uv` for extended MCP support.
+# TEST-BENCH ONLY (feat/docvalidator-integration): ghcr.io blob CDN недоступен через
+# rnt-proxy (Forbidden на pkg-containers.githubusercontent.com), а `uv` уже установлен
+# apk-пакетом выше — standalone-бинарь с ghcr только перетирает его более свежей версией.
+# Вернуть COPY --from=ghcr.io/astral-sh/uv перед PR в main.
 RUN uv --version
 
 # Set configurable max-old-space-size with default
