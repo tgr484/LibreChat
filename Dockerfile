@@ -3,19 +3,16 @@
 # Base node image
 FROM node:24.16.0-alpine AS node
 
-RUN apk upgrade --no-cache
-RUN apk add --no-cache jemalloc
-RUN apk add --no-cache python3 py3-pip uv
-
-# Set environment variable to use jemalloc
-ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2
-
-# Add `uv` for extended MCP support.
-# TEST-BENCH ONLY (feat/docvalidator-integration): ghcr.io blob CDN недоступен через
-# rnt-proxy (Forbidden на pkg-containers.githubusercontent.com), а `uv` уже установлен
-# apk-пакетом выше — standalone-бинарь с ghcr только перетирает его более свежей версией.
-# Вернуть COPY --from=ghcr.io/astral-sh/uv перед PR в main.
-RUN uv --version
+# TEST-BENCH ONLY (feat/docvalidator-integration): rnt-proxy режет dl-cdn.alpinelinux.org
+# (403) и ghcr.io blob CDN, а зеркал v3.24 в кластере нет — apk-слои (jemalloc, python3,
+# uv) и LD_PRELOAD выключены до PR в main, где сборка идёт с доступом к CDN.
+# Стенду они не нужны: MCP docvalidator — streamable-http, uvx не вызывается.
+# RUN apk upgrade --no-cache
+# RUN apk add --no-cache jemalloc
+# RUN apk add --no-cache python3 py3-pip uv
+# ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2
+# COPY --from=ghcr.io/astral-sh/uv:0.9.5-python3.12-alpine /usr/local/bin/uv /usr/local/bin/uvx /bin/
+# RUN uv --version
 
 # Set configurable max-old-space-size with default
 ARG NODE_MAX_OLD_SPACE_SIZE=6144
