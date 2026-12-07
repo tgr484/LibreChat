@@ -35,7 +35,7 @@ COPY --chown=node:node packages/api/package.json ./packages/api/package.json
 # (SheetJS не публикуется в npm). Тарбалл лежит в контексте сборки, sha512 совпадает с
 # package-lock.json; URL меняется на file://. Вернуть перед PR в main.
 COPY xlsx-0.20.3.tgz /tmp/xlsx-0.20.3.tgz
-RUN sed -i 's|https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz|file:///tmp/xlsx-0.20.3.tgz|g' package-lock.json api/package.json
+RUN sed -i 's|https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz|file:///tmp/xlsx-0.20.3.tgz|g' package-lock.json api/package.json packages/api/package.json
 
 RUN \
     # Allow mounting of these files, which have no default
