@@ -330,11 +330,8 @@ router.get('/', async function (req, res) {
     }
 
     /* Conjunction on purpose: attachment routing needs the MCP server too, so a
-     * half-enabled UI (view without the chat tools) is worse than none. The
-     * runtime appConfig carries the yaml `mcpServers` section under its own
-     * name; `mcpConfig` is the DB-side alias. */
-    const docvalidatorMcpServers = appConfig?.mcpServers ?? appConfig?.mcpConfig;
-    if (appConfig?.docvalidator?.enabled && docvalidatorMcpServers?.docvalidator) {
+     * half-enabled UI (view without the chat tools) is worse than none. */
+    if (appConfig?.docvalidator?.enabled && appConfig?.mcpConfig?.docvalidator) {
       payload.docvalidatorEnabled = true;
       if (appConfig.docvalidator.webURL) {
         payload.docvalidatorWebURL = appConfig.docvalidator.webURL;
