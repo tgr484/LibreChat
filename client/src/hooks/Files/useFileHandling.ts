@@ -35,7 +35,7 @@ import {
   removePreviewEntry,
   validateFileDuplicates,
 } from '~/utils';
-import { useGetFileConfig, useUploadFileMutation } from '~/data-provider';
+import { useGetFileConfig, useGetStartupConfig, useUploadFileMutation } from '~/data-provider';
 import useLocalize, { TranslationKeys } from '~/hooks/useLocalize';
 import { useDelayedUploadToast } from './useDelayedUploadToast';
 import { useChatContext } from '~/Providers/ChatContext';
@@ -167,7 +167,7 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
     ephemeralAgentByConvoId(conversation?.conversationId ?? Constants.NEW_CONVO),
   );
   const isTemporary = useRecoilValue(store.isTemporary);
-  const startupConfig = useRecoilValue(store.startupConfig);
+  const { data: startupConfig } = useGetStartupConfig();
   const conversationMcpValues = useAtomValue(
     mcpValuesAtomFamily(conversation?.conversationId ?? Constants.NEW_CONVO),
   );
