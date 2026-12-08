@@ -1,0 +1,85 @@
+/**
+ * Runtime shapes of the DocValidator REST API (docs/docvalidator-librechat-integration.md §5).
+ * Field names mirror the service's snake_case JSON.
+ */
+
+export interface DocvalidatorRuntimeConfig {
+  /** Service root, e.g. `http://docvalidator:8000` (no trailing slash). */
+  baseURL: string;
+  /** Service Bearer for `Authorization`; the user rides in `X-LibreChat-User`. */
+  serviceToken: string;
+  /** Public web UI for run links, when configured. */
+  webURL?: string;
+  /** DocHub MCP (`/agents`) — private per-user chat uploads. */
+  dochubMCP?: { url: string; serviceToken: string };
+  requestTimeoutMs: number;
+}
+
+/** Result of DocHub's `upload_document` MCP tool (its JSON lives in `content[0].text`). */
+export interface DochubUploadResult {
+  document_id: number;
+  status: string;
+  collection_id: number;
+  url: string;
+  filename: string;
+  deduplicated?: boolean;
+}
+
+export type DocvalidatorConversionStatus = 'pending' | 'converting' | 'done' | 'error';
+
+export interface DocvalidatorDocument {
+  id: number;
+  owner_id: number;
+  original_filename: string;
+  file_type: string;
+  conversion_status: DocvalidatorConversionStatus | string;
+  conversion_error?: string | null;
+  page_count?: number | null;
+  page_unit?: string | null;
+  source?: string;
+  uploaded_at?: string;
+}
+
+export interface DocvalidatorProfileRole {
+  key: string;
+  label?: string;
+  required?: boolean;
+}
+
+export interface DocvalidatorProfile {
+  id: number;
+  key: string;
+  name: string;
+  description?: string | null;
+  roles: DocvalidatorProfileRole[];
+  criteria_count?: number;
+}
+
+export interface DocvalidatorRunDocument {
+  role_key: string;
+  document_id: number;
+  original_filename?: string;
+}
+
+export interface DocvalidatorRunResult {
+  criterion_id: number;
+  criterion_title?: string;
+  status: string;
+}
+
+export interface DocvalidatorRun {
+  /** REST answers with `id`, not `run_id` (§5) — the view must not guess. */
+  id: number;
+  status: string;
+  profile_name?: string | null;
+  results?: DocvalidatorRunResult[];
+  documents?: DocvalidatorRunDocument[];
+}
+
+export interface DocvalidatorRunCreatePayload {
+  profile_key: string;
+  documents: Array<{ document_id: number; role_key?: string | null }>;
+  llm_mode?: string;
+  llm_model?: string | null;
+  llm_judge?: string | null;
+}

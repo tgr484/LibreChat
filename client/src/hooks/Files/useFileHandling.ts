@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useMemo, useState } from 'react';
 import { v4 } from 'uuid';
 import debounce from 'lodash/debounce';
+import { useAtomValue } from 'jotai';
 import { useToastContext } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
@@ -38,7 +39,7 @@ import { useGetFileConfig, useUploadFileMutation } from '~/data-provider';
 import useLocalize, { TranslationKeys } from '~/hooks/useLocalize';
 import { useDelayedUploadToast } from './useDelayedUploadToast';
 import { useChatContext } from '~/Providers/ChatContext';
-import store, { ephemeralAgentByConvoId } from '~/store';
+import store, { ephemeralAgentByConvoId, mcpValuesAtomFamily } from '~/store';
 import useClientResize from './useClientResize';
 import useUpdateFiles from './useUpdateFiles';
 
@@ -166,6 +167,17 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
     ephemeralAgentByConvoId(conversation?.conversationId ?? Constants.NEW_CONVO),
   );
   const isTemporary = useRecoilValue(store.isTemporary);
+  const startupConfig = useRecoilValue(store.startupConfig);
+  const conversationMcpValues = useAtomValue(
+    mcpValuesAtomFamily(conversation?.conversationId ?? Constants.NEW_CONVO),
+  );
+  /** In an agent chat with the docvalidator MCP on (an empty selection means
+   * "all servers"), documents bypass text extraction and are uploaded to
+   * DocHub privately for validation; images stay ordinary vision attachments. */
+  const docValidationUploadsEnabled =
+    startupConfig?.docvalidatorEnabled === true &&
+    !!conversation?.agent_id &&
+    (conversationMcpValues.length === 0 || conversationMcpValues.includes('docvalidator'));
   const setError = (error: string) => setErrors((prevErrors) => [...prevErrors, error]);
 
   /** Names the files left out of a batch that is otherwise still uploading. Callers report a batch
@@ -577,8 +589,13 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
           size: originalFile.size,
         };
 
-        if (_toolResource != null && _toolResource !== '') {
-          initialExtendedFile.tool_resource = _toolResource;
+        const effectiveToolResource =
+          _toolResource ??
+          (docValidationUploadsEnabled && !originalFile.type.startsWith('image/')
+            ? EToolResources.doc_validation
+            : undefined);
+        if (effectiveToolResource != null && effectiveToolResource !== '') {
+          initialExtendedFile.tool_resource = effectiveToolResource;
         }
 
         // Add file immediately to show in UI

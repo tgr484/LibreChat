@@ -2510,6 +2510,14 @@ export const docvalidatorSchema = z.object({
   serviceToken: z.string().optional(),
   /** Public web UI used to build run links. */
   webURL: z.string().optional(),
+  /**
+   * DocHub's MCP endpoint (`/agents`) — chat attachments are uploaded there
+   * privately as the user before validation; falls back to the env pair
+   * `DOCHUB_MCP_AGENTS_URL` / `DOCHUB_MCP_SERVICE_TOKEN`.
+   */
+  dochubMCPURL: z.string().optional(),
+  /** Bearer of a LibreChat service token accepted by DocHub's MCP (`AGENT_SERVICE_TOKENS`). */
+  dochubServiceToken: z.string().optional(),
   requestTimeoutMs: z.number().int().positive().default(60000),
 });
 

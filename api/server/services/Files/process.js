@@ -37,6 +37,8 @@ const {
   sweepExpiredFiles: sweepExpiredFilesWithDeps,
   startExpiredFileSweep: startExpiredFileSweepWithDeps,
   resolveToolRoleGrants,
+  resolveDocvalidatorConfig,
+  uploadToDochubViaMCP,
 } = require('@librechat/api');
 const {
   convertImage,
@@ -756,6 +758,35 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
       file_id: uploaded.file_id,
       executionProfile: 'default',
     });
+  } else if (tool_resource === EToolResources.doc_validation) {
+    if (isImage) {
+      throw new Error('Images cannot be validated as documents');
+    }
+    const docvalidatorRuntime = resolveDocvalidatorConfig(appConfig?.docvalidator);
+    if (!docvalidatorRuntime?.dochubMCP) {
+      throw new Error(
+        'Document validation upload is not configured — set docvalidator.dochubMCPURL and the service token',
+      );
+    }
+    const ldapId = typeof req.user?.ldapId === 'string' ? req.user.ldapId.trim().toLowerCase() : '';
+    if (!ldapId) {
+      throw new Error('Document validation is available only to users signed in with LDAP');
+    }
+    /* DocHub stores the file privately under this user (auto-collection
+     * «Загружено через MCP») and recognizes it; the model then registers it
+     * in DocValidator via import_document(dochub_doc_id) — see the ref line
+     * in files/context.ts. Bytes never pass through the model. */
+    const uploaded = await uploadToDochubViaMCP({
+      runtime: docvalidatorRuntime,
+      ldapId,
+      bytes: fs.readFileSync(file.path),
+      filename: file.originalname,
+    });
+    fileInfoMetadata = {
+      dochub_doc_id: uploaded.document_id,
+      dochub_status: uploaded.status,
+      dochub_collection_id: uploaded.collection_id,
+    };
   } else if (tool_resource === EToolResources.file_search) {
     const isFileSearchEnabled =
       (await checkCapability(req, AgentCapabilities.file_search)) &&

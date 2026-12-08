@@ -5,6 +5,7 @@ import type {
   TAzureConfig,
   TCustomConfig,
   TDochubConfig,
+  TDocvalidatorConfig,
   TThinkingConfig,
   TMemoryConfig,
   EModelEndpoint,
@@ -64,6 +65,8 @@ export interface AppConfig {
   memory?: TMemoryConfig;
   /** DocHub integration configuration */
   dochub?: TDochubConfig;
+  /** DocValidator integration configuration */
+  docvalidator?: TDocvalidatorConfig;
   /** Reasoning on demand: the per-message thinking classifier */
   thinking?: TThinkingConfig;
   /** Summarization configuration */

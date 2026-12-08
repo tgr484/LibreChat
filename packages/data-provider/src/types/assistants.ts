@@ -44,6 +44,8 @@ export enum EToolResources {
   image_edit = 'image_edit',
   context = 'context',
   ocr = 'ocr',
+  /** Attachment routed to DocValidator instead of OCR: the model sees a ref, not text. */
+  doc_validation = 'doc_validation',
 }
 
 export type Tool = {

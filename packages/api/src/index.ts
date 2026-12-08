@@ -93,6 +93,8 @@ export * from './storage';
 export * from './tools';
 /* DocHub */
 export * from './dochub';
+/* DocValidator */
+export * from './docvalidator';
 /* Office files */
 export * from './office';
 /* web search */
