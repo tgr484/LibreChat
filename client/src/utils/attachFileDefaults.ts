@@ -123,11 +123,27 @@ export const getDefaultToolResource = ({
   provider,
   useResponsesApi,
   contextEnabled,
+  docValidationEnabled = false,
 }: ProviderUploadContext & {
   files: FileLike[];
   contextEnabled: boolean;
+  /** Agent chat with the docvalidator MCP on: documents go to DocHub for validation. */
+  docValidationEnabled?: boolean;
 }): EToolResources | undefined => {
   const currentProvider = normalizeProvider(provider || endpoint);
+
+  /* Validation beats provider/OCR text extraction: the bytes must reach DocHub
+   * intact, and a mixed batch is left to the normal rules because the backend
+   * rejects images in the validation flow. */
+  if (docValidationEnabled) {
+    const allDocuments = files.every((file) => {
+      const type = inferMimeType(file.name, file.type);
+      return type != null && !type.startsWith('image/');
+    });
+    if (allDocuments) {
+      return EToolResources.doc_validation;
+    }
+  }
 
   if (endpointType === EModelEndpoint.custom && contextEnabled) {
     const allImages = files.every((file) => {

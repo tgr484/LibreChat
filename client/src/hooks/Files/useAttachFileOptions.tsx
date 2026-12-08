@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
+import { useAtomValue } from 'jotai';
 import { SharePointIcon } from '@librechat/client';
 import {
   FileSearch,
@@ -9,9 +10,11 @@ import {
   TerminalSquareIcon,
 } from 'lucide-react';
 import {
+  Constants,
   Providers,
   EToolResources,
   EModelEndpoint,
+  isAgentsEndpoint,
   defaultAgentCapabilities,
 } from 'librechat-data-provider';
 import type { FileLike, AttachFileUploadType } from '~/utils/attachFileDefaults';
@@ -24,7 +27,7 @@ import useAgentToolPermissions from '~/hooks/Agents/useAgentToolPermissions';
 import useAgentCapabilities from '~/hooks/Agents/useAgentCapabilities';
 import useGetAgentsConfig from '~/hooks/Agents/useGetAgentsConfig';
 import { useGetStartupConfig } from '~/data-provider';
-import { ephemeralAgentByConvoId } from '~/store';
+import { ephemeralAgentByConvoId, mcpValuesAtomFamily } from '~/store';
 import useLocalize from '~/hooks/useLocalize';
 
 export interface AttachFileOption {
@@ -74,6 +77,16 @@ export default function useAttachFileOptions({
     includeSharePoint && (startupConfig?.sharePointFilePickerEnabled ?? false);
   const showEscapeHatch = startupConfig?.interface?.fileAttachOptions !== false;
 
+  /** Documents in an agent chat with the docvalidator MCP on upload privately to
+   * DocHub for validation; an empty MCP selection means every server is on. */
+  const conversationMcpValues = useAtomValue(
+    mcpValuesAtomFamily(conversationId ?? Constants.NEW_CONVO),
+  );
+  const docValidationEnabled =
+    startupConfig?.docvalidatorEnabled === true &&
+    isAgentsEndpoint(endpoint) &&
+    (conversationMcpValues.length === 0 || conversationMcpValues.includes('docvalidator'));
+
   const currentProvider = useMemo(
     () => normalizeProvider(provider || endpoint),
     [provider, endpoint],
@@ -97,8 +110,9 @@ export default function useAttachFileOptions({
         provider,
         useResponsesApi,
         contextEnabled: capabilities.contextEnabled,
+        docValidationEnabled,
       }),
-    [endpoint, endpointType, provider, useResponsesApi, capabilities.contextEnabled],
+    [endpoint, endpointType, provider, useResponsesApi, capabilities.contextEnabled, docValidationEnabled],
   );
 
   const overrideOptions = useMemo((): AttachFileOption[] => {
