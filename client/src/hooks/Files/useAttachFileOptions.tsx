@@ -14,7 +14,6 @@ import {
   Providers,
   EToolResources,
   EModelEndpoint,
-  isAgentsEndpoint,
   defaultAgentCapabilities,
 } from 'librechat-data-provider';
 import type { FileLike, AttachFileUploadType } from '~/utils/attachFileDefaults';
@@ -77,14 +76,14 @@ export default function useAttachFileOptions({
     includeSharePoint && (startupConfig?.sharePointFilePickerEnabled ?? false);
   const showEscapeHatch = startupConfig?.interface?.fileAttachOptions !== false;
 
-  /** Documents in an agent chat with the docvalidator MCP on upload privately to
-   * DocHub for validation; an empty MCP selection means every server is on. */
+  /** Documents upload privately to DocHub for validation while the docvalidator
+   * MCP is on for this chat; an empty MCP selection means every server is on.
+   * Not tied to the agents endpoint — MCP chats run on custom endpoints too. */
   const conversationMcpValues = useAtomValue(
     mcpValuesAtomFamily(conversationId ?? Constants.NEW_CONVO),
   );
   const docValidationEnabled =
     startupConfig?.docvalidatorEnabled === true &&
-    isAgentsEndpoint(endpoint) &&
     (conversationMcpValues.length === 0 || conversationMcpValues.includes('docvalidator'));
 
   const currentProvider = useMemo(
