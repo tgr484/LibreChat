@@ -27,10 +27,11 @@ const isBusy = (status?: string): boolean =>
 
 /** Validation profiles for the picker. */
 export function useDvProfilesQuery(config?: UseQueryOptions<DvProfile[]>) {
-  return useQuery<DvProfile[]>(DvQueryKeys.profiles, () =>
-    request.get(dv.profiles).then((r) => r.data),
-    { retry: false, staleTime: 60_000, ...config },
-  );
+  return useQuery<DvProfile[]>(DvQueryKeys.profiles, () => request.get<DvProfile[]>(dv.profiles), {
+    retry: false,
+    staleTime: 60_000,
+    ...config,
+  });
 }
 
 /** Uploads one file through the proxy; the service starts conversion itself. */
@@ -38,9 +39,7 @@ export function useUploadDvDocumentMutation() {
   return useMutation<DvDocument, unknown, File>((file) => {
     const form = new FormData();
     form.append('file', file);
-    return request
-      .post(dv.documents, form, { headers: { 'Content-Type': 'multipart/form-data' } })
-      .then((r) => r.data);
+    return request.postMultiPart(dv.documents, form);
   });
 }
 
@@ -48,7 +47,7 @@ export function useUploadDvDocumentMutation() {
 export function useDvDocumentQuery(id: number, config?: UseQueryOptions<DvDocument>) {
   return useQuery<DvDocument>(
     DvQueryKeys.document(id),
-    () => request.get(dv.document(id)).then((r) => r.data),
+    () => request.get<DvDocument>(dv.document(id)),
     {
       enabled: id > 0,
       retry: false,
@@ -61,13 +60,13 @@ export function useDvDocumentQuery(id: number, config?: UseQueryOptions<DvDocume
 /** Starts a validation run; returns the freshly created run (`id`, `status`). */
 export function useCreateDvRunMutation() {
   return useMutation<DvRun, unknown, DvRunCreatePayload>((payload) =>
-    request.post(dv.runs, payload).then((r) => r.data),
+    request.post(dv.runs, payload),
   );
 }
 
 /** Polls a run until it settles; the report rides on the same response. */
 export function useDvRunQuery(id: number, config?: UseQueryOptions<DvRun>) {
-  return useQuery<DvRun>(DvQueryKeys.run(id), () => request.get(dv.run(id)).then((r) => r.data), {
+  return useQuery<DvRun>(DvQueryKeys.run(id), () => request.get<DvRun>(dv.run(id)), {
     enabled: id > 0,
     retry: false,
     refetchInterval: (data?: DvRun) => (isBusy(data?.status) ? 5000 : false),
