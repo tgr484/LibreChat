@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useSetRecoilState } from 'recoil';
-import { useSetAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
 import { Constants } from 'librechat-data-provider';
 import {
   AlertCircle,
@@ -13,7 +13,16 @@ import {
   MessageSquare,
   Upload,
 } from 'lucide-react';
-import { Button, Label, Progress, Spinner } from '@librechat/client';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+  Button,
+  Label,
+  Progress,
+  Spinner,
+} from '@librechat/client';
 import type { DvProfile, DvProfileRole, DvRun } from './types';
 import {
   useCreateDvRunMutation,
@@ -23,6 +32,7 @@ import {
   useDvRunQuery,
   useUploadDvDocumentMutation,
 } from './api';
+import { dvDocIdsAtom, dvProfileKeyAtom, dvRolesAtom, dvRunIdAtom } from './state';
 import { useGetStartupConfig } from '~/data-provider';
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
@@ -255,10 +265,10 @@ export default function DocValidatorView() {
   const enabled = startupConfig?.docvalidatorEnabled === true;
   const webURL = startupConfig?.docvalidatorWebURL;
 
-  const [docIds, setDocIds] = useState<number[]>([]);
-  const [roles, setRoles] = useState<Record<number, string>>({});
-  const [profileKey, setProfileKey] = useState<string>('');
-  const [runId, setRunId] = useState<number>();
+  const [docIds, setDocIds] = useAtom(dvDocIdsAtom);
+  const [roles, setRoles] = useAtom(dvRolesAtom);
+  const [profileKey, setProfileKey] = useAtom(dvProfileKeyAtom);
+  const [runId, setRunId] = useAtom(dvRunIdAtom);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const profilesQuery = useDvProfilesQuery({ enabled });
@@ -440,39 +450,54 @@ export default function DocValidatorView() {
 
           {selectedProfile && (
             <Panel>
-              <div className="flex items-center gap-2">
-                <ListChecks className="size-4 text-text-secondary" aria-hidden="true" />
-                <SectionTitle>{localize('com_docvalidator_criteria')}</SectionTitle>
-                <span className="text-xs text-text-muted">
-                  {criteria.length || selectedProfile.criteria_count || 0}
-                </span>
-              </div>
-              {criteriaQuery.isLoading ? (
-                <p className="mt-3 py-2 text-sm text-text-secondary">
-                  {localize('com_docvalidator_criteria_loading')}
-                </p>
-              ) : criteria.length === 0 ? (
-                <p className="mt-3 py-2 text-sm text-text-secondary">
-                  {localize('com_docvalidator_criteria_empty')}
-                </p>
-              ) : (
-                <ol className="mt-3 flex flex-col gap-2">
-                  {criteria.map((criterion, index) => (
-                    <li
-                      key={criterion.id}
-                      className="rounded-md border border-border-light bg-surface-primary px-3 py-2"
-                    >
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-xs tabular-nums text-text-muted">{index + 1}</span>
-                        <span className="text-sm font-medium text-text-primary">{criterion.title}</span>
-                      </div>
-                      {criterion.description && (
-                        <p className="mt-1 pl-5 text-xs text-text-secondary">{criterion.description}</p>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              )}
+              <Accordion type="single" collapsible>
+                <AccordionItem value="criteria" className="border-b-0">
+                  <AccordionTrigger
+                    className="text-sm font-semibold text-text-primary hover:no-underline"
+                    data-testid="docvalidator-criteria-trigger"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ListChecks className="size-4 text-text-secondary" aria-hidden="true" />
+                      {localize('com_docvalidator_criteria')}
+                      <span className="text-xs font-normal text-text-muted">
+                        {criteria.length || selectedProfile.criteria_count || 0}
+                      </span>
+                    </span>
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    {criteriaQuery.isLoading ? (
+                      <p className="py-2 text-sm text-text-secondary">
+                        {localize('com_docvalidator_criteria_loading')}
+                      </p>
+                    ) : criteria.length === 0 ? (
+                      <p className="py-2 text-sm text-text-secondary">
+                        {localize('com_docvalidator_criteria_empty')}
+                      </p>
+                    ) : (
+                      <ol className="flex flex-col gap-2">
+                        {criteria.map((criterion, index) => (
+                          <li
+                            key={criterion.id}
+                            className="rounded-md border border-border-light bg-surface-primary px-3 py-2"
+                          >
+                            <div className="flex items-baseline gap-2">
+                              <span className="text-xs tabular-nums text-text-muted">{index + 1}</span>
+                              <span className="text-sm font-medium text-text-primary">
+                                {criterion.title}
+                              </span>
+                            </div>
+                            {criterion.description && (
+                              <p className="mt-1 pl-5 text-xs text-text-secondary">
+                                {criterion.description}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </AccordionContent>
+                </AccordionItem>
+              </Accordion>
             </Panel>
           )}
 
