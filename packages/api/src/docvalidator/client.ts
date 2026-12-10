@@ -3,6 +3,7 @@ import { logger } from '@librechat/data-schemas';
 
 import type { AxiosInstance } from 'axios';
 import type {
+  DocvalidatorCriteriaGroup,
   DocvalidatorDocument,
   DocvalidatorProfile,
   DocvalidatorRun,
@@ -29,6 +30,7 @@ export interface DocvalidatorClient {
     mimetype?: string;
   }): Promise<DocvalidatorDocument>;
   getDocument(documentId: number): Promise<DocvalidatorDocument>;
+  getCriteriaGroup(groupId: number): Promise<DocvalidatorCriteriaGroup>;
   createRun(payload: DocvalidatorRunCreatePayload): Promise<DocvalidatorRun>;
   getRun(runId: number): Promise<DocvalidatorRun>;
 }
@@ -131,6 +133,13 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
       request<DocvalidatorDocument>({
         route: '/api/documents/{id}',
         url: `/api/documents/${documentId}`,
+        method: 'get',
+      }),
+
+    getCriteriaGroup: (groupId) =>
+      request<DocvalidatorCriteriaGroup>({
+        route: '/api/criteria-groups/{id}',
+        url: `/api/criteria-groups/${groupId}`,
         method: 'get',
       }),
 

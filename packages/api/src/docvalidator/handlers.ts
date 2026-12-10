@@ -114,6 +114,22 @@ export async function getDocvalidatorDocumentHandler(
   return res.status(200).json(result);
 }
 
+/** `GET /api/docvalidator/criteria-groups/:id` — the criteria of a profile's group. */
+export async function getDocvalidatorCriteriaHandler(
+  req: ServerRequest & { params: { id?: string } },
+  res: Response,
+): Promise<Response> {
+  const groupId = Number(req.params.id);
+  if (!Number.isInteger(groupId) || groupId <= 0) {
+    return res.status(400).json({ error: 'Bad group id' });
+  }
+  const result = await run(req, `criteria ${groupId}`, (client) => client.getCriteriaGroup(groupId));
+  if ((result as Failure).ok === false) {
+    return sendFailure(res, result as Failure);
+  }
+  return res.status(200).json(result);
+}
+
 /** `POST /api/docvalidator/validation-runs` — start a validation. */
 export async function createDocvalidatorRunHandler(
   req: ServerRequest & { body?: DocvalidatorRunCreatePayload },

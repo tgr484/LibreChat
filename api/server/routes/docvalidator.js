@@ -5,6 +5,7 @@ const {
   listDocvalidatorProfilesHandler,
   uploadDocvalidatorDocumentHandler,
   getDocvalidatorDocumentHandler,
+  getDocvalidatorCriteriaHandler,
   createDocvalidatorRunHandler,
   getDocvalidatorRunHandler,
 } = require('@librechat/api');
@@ -49,6 +50,12 @@ router.post('/documents', upload.single('file'), uploadDocvalidatorDocumentHandl
  * @route GET /api/docvalidator/documents/:id
  */
 router.get('/documents/:id', getDocvalidatorDocumentHandler);
+
+/**
+ * Criteria of a profile's group, for the view's criteria browser.
+ * @route GET /api/docvalidator/criteria-groups/:id
+ */
+router.get('/criteria-groups/:id', getDocvalidatorCriteriaHandler);
 
 /**
  * Starts a validation run.

@@ -8,14 +8,16 @@ import {
   CheckCircle2,
   ExternalLink,
   FileText,
+  ListChecks,
   Loader2,
   MessageSquare,
   Upload,
 } from 'lucide-react';
-import { Button, Label, Spinner } from '@librechat/client';
+import { Button, Label, Progress, Spinner } from '@librechat/client';
 import type { DvProfile, DvProfileRole, DvRun } from './types';
 import {
   useCreateDvRunMutation,
+  useDvCriteriaGroupQuery,
   useDvDocumentQuery,
   useDvProfilesQuery,
   useDvRunQuery,
@@ -127,7 +129,15 @@ function DocRow({
   );
 }
 
-function RunPanel({ run, webURL }: { run: DvRun | undefined; webURL?: string }) {
+function RunPanel({
+  run,
+  webURL,
+  criteriaCount,
+}: {
+  run: DvRun | undefined;
+  webURL?: string;
+  criteriaCount?: number;
+}) {
   const localize = useLocalize();
   const navigate = useNavigate();
   const setPendingText = useSetRecoilState(store.pendingComposerTextByConvoId(Constants.NEW_CONVO));
@@ -147,6 +157,13 @@ function RunPanel({ run, webURL }: { run: DvRun | undefined; webURL?: string }) 
   }
   const finished = run.status === 'done' || run.status === 'failed';
   const results = run.results ?? [];
+  const completed = results.length;
+  const percent =
+    criteriaCount && criteriaCount > 0
+      ? Math.min(100, Math.round((completed / criteriaCount) * 100))
+      : finished
+        ? 100
+        : 0;
   return (
     <Panel>
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -180,7 +197,17 @@ function RunPanel({ run, webURL }: { run: DvRun | undefined; webURL?: string }) 
         </div>
       </div>
       {!finished && (
-        <p className="text-sm text-text-secondary">{localize('com_docvalidator_run_progress')}</p>
+        <div className="mb-4 flex flex-col gap-1.5" data-testid="docvalidator-progress">
+          <div className="flex items-center justify-between text-xs text-text-secondary">
+            <span>{localize('com_docvalidator_run_progress')}</span>
+            {criteriaCount != null && criteriaCount > 0 ? (
+              <span>
+                {completed} / {criteriaCount}
+              </span>
+            ) : null}
+          </div>
+          <Progress value={percent} aria-label={localize('com_docvalidator_run_progress')} />
+        </div>
       )}
       {finished && results.length === 0 && (
         <p className="text-sm text-text-secondary">{localize('com_docvalidator_report_empty')}</p>
@@ -246,6 +273,8 @@ export default function DocValidatorView() {
     () => profiles.find((profile) => profile.key === profileKey),
     [profileKey, profiles],
   );
+  const criteriaQuery = useDvCriteriaGroupQuery(selectedProfile?.group_id);
+  const criteria = criteriaQuery.data?.criteria ?? [];
 
   const handleFiles = useCallback(
     (files: FileList | null) => {
@@ -409,7 +438,51 @@ export default function DocValidatorView() {
             <p className="mt-2 text-xs text-text-muted">{localize('com_docvalidator_start_hint')}</p>
           </Panel>
 
-          {runId != null && <RunPanel run={runQuery.data} webURL={webURL} />}
+          {selectedProfile && (
+            <Panel>
+              <div className="flex items-center gap-2">
+                <ListChecks className="size-4 text-text-secondary" aria-hidden="true" />
+                <SectionTitle>{localize('com_docvalidator_criteria')}</SectionTitle>
+                <span className="text-xs text-text-muted">
+                  {criteria.length || selectedProfile.criteria_count || 0}
+                </span>
+              </div>
+              {criteriaQuery.isLoading ? (
+                <p className="mt-3 py-2 text-sm text-text-secondary">
+                  {localize('com_docvalidator_criteria_loading')}
+                </p>
+              ) : criteria.length === 0 ? (
+                <p className="mt-3 py-2 text-sm text-text-secondary">
+                  {localize('com_docvalidator_criteria_empty')}
+                </p>
+              ) : (
+                <ol className="mt-3 flex flex-col gap-2">
+                  {criteria.map((criterion, index) => (
+                    <li
+                      key={criterion.id}
+                      className="rounded-md border border-border-light bg-surface-primary px-3 py-2"
+                    >
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-xs tabular-nums text-text-muted">{index + 1}</span>
+                        <span className="text-sm font-medium text-text-primary">{criterion.title}</span>
+                      </div>
+                      {criterion.description && (
+                        <p className="mt-1 pl-5 text-xs text-text-secondary">{criterion.description}</p>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Panel>
+          )}
+
+          {runId != null && (
+            <RunPanel
+              run={runQuery.data}
+              webURL={webURL}
+              criteriaCount={selectedProfile?.criteria_count}
+            />
+          )}
         </div>
       </main>
     </div>

@@ -30,8 +30,23 @@ export interface DvProfile {
   key: string;
   name: string;
   description?: string | null;
+  group_id?: number;
   roles: DvProfileRole[];
   criteria_count?: number;
+}
+
+export interface DvCriterion {
+  id: number;
+  title: string;
+  description?: string | null;
+  section?: string | null;
+  position?: number;
+}
+
+export interface DvCriteriaGroup {
+  id: number;
+  name?: string;
+  criteria: DvCriterion[];
 }
 
 export interface DvRunResult {

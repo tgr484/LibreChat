@@ -1,7 +1,13 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { request } from 'librechat-data-provider';
 import type { UseQueryOptions } from '@tanstack/react-query';
-import type { DvDocument, DvProfile, DvRun, DvRunCreatePayload } from './types';
+import type {
+  DvCriteriaGroup,
+  DvDocument,
+  DvProfile,
+  DvRun,
+  DvRunCreatePayload,
+} from './types';
 
 /**
  * The `/api/docvalidator` proxy. Kept local to the feature instead of the shared
@@ -12,6 +18,7 @@ const dv = {
   profiles: '/api/docvalidator/profiles',
   documents: '/api/docvalidator/documents',
   document: (id: number) => `/api/docvalidator/documents/${id}`,
+  criteriaGroup: (id: number) => `/api/docvalidator/criteria-groups/${id}`,
   runs: '/api/docvalidator/validation-runs',
   run: (id: number) => `/api/docvalidator/validation-runs/${id}`,
 };
@@ -19,6 +26,7 @@ const dv = {
 export const DvQueryKeys = {
   profiles: ['docvalidator', 'profiles'],
   document: (id: number) => ['docvalidator', 'document', id],
+  criteriaGroup: (id: number) => ['docvalidator', 'criteria-group', id],
   run: (id: number) => ['docvalidator', 'run', id],
 };
 
@@ -31,6 +39,15 @@ export function useDvProfilesQuery(config?: UseQueryOptions<DvProfile[]>) {
     DvQueryKeys.profiles,
     () => request.get<{ profiles: DvProfile[] }>(dv.profiles).then((r) => r.profiles ?? []),
     { retry: false, staleTime: 60_000, ...config },
+  );
+}
+
+/** Criteria of a profile's group, for the view's criteria browser. */
+export function useDvCriteriaGroupQuery(groupId: number | undefined, config?: UseQueryOptions<DvCriteriaGroup>) {
+  return useQuery<DvCriteriaGroup>(
+    DvQueryKeys.criteriaGroup(groupId ?? 0),
+    () => request.get<DvCriteriaGroup>(dv.criteriaGroup(groupId as number)),
+    { enabled: groupId != null && groupId > 0, retry: false, staleTime: 300_000, ...config },
   );
 }
 

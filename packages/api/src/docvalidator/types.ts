@@ -51,8 +51,23 @@ export interface DocvalidatorProfile {
   key: string;
   name: string;
   description?: string | null;
+  group_id?: number;
   roles: DocvalidatorProfileRole[];
   criteria_count?: number;
+}
+
+export interface DocvalidatorCriterion {
+  id: number;
+  title: string;
+  description?: string | null;
+  section?: string | null;
+  position?: number;
+}
+
+export interface DocvalidatorCriteriaGroup {
+  id: number;
+  name?: string;
+  criteria: DocvalidatorCriterion[];
 }
 
 export interface DocvalidatorRunDocument {
