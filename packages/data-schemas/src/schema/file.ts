@@ -135,6 +135,20 @@ const file: Schema<IMongoFile> = new Schema(
         type: Number,
         default: undefined,
       },
+      /** DocHub identity of a chat attachment routed to DocValidator
+       * (`doc_validation` upload); the model's prompt ref line reads it. */
+      dochubDocId: {
+        type: Number,
+        default: undefined,
+      },
+      dochubStatus: {
+        type: String,
+        default: undefined,
+      },
+      dochubCollectionId: {
+        type: Number,
+        default: undefined,
+      },
     },
     expiresAt: {
       /* Short-lived upload TTL managed by MongoDB. This is separate from

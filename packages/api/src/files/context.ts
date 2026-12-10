@@ -64,7 +64,7 @@ export async function extractFileContext({
   const validationRefs: string[] = [];
 
   for (const file of attachments) {
-    const dochubDocId = (file.metadata as { dochub_doc_id?: unknown } | null)?.dochub_doc_id;
+    const dochubDocId = (file.metadata as { dochubDocId?: unknown } | null)?.dochubDocId;
     if (typeof dochubDocId === 'number' && Number.isInteger(dochubDocId) && dochubDocId > 0) {
       validationRefs.push(
         `# "${file.filename}" is stored privately in DocHub as dochub_doc_id=${dochubDocId}. ` +

@@ -783,9 +783,9 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
       filename: file.originalname,
     });
     fileInfoMetadata = {
-      dochub_doc_id: uploaded.document_id,
-      dochub_status: uploaded.status,
-      dochub_collection_id: uploaded.collection_id,
+      dochubDocId: uploaded.document_id,
+      dochubStatus: uploaded.status,
+      dochubCollectionId: uploaded.collection_id,
     };
   } else if (tool_resource === EToolResources.file_search) {
     const isFileSearchEnabled =
