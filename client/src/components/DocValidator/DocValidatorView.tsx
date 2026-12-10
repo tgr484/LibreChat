@@ -130,7 +130,7 @@ function DocRow({
 function RunPanel({ run, webURL }: { run: DvRun | undefined; webURL?: string }) {
   const localize = useLocalize();
   const navigate = useNavigate();
-  const setText = useSetRecoilState(store.textByIndex(0));
+  const setPendingText = useSetRecoilState(store.pendingComposerTextByConvoId(Constants.NEW_CONVO));
   const setMcpValues = useSetAtom(mcpValuesAtomFamily(Constants.NEW_CONVO));
 
   const askInChat = useCallback(() => {
@@ -138,9 +138,9 @@ function RunPanel({ run, webURL }: { run: DvRun | undefined; webURL?: string }) 
       return;
     }
     setMcpValues(['docvalidator']);
-    setText(localize('com_docvalidator_ask_prompt', { runId: run.id }));
+    setPendingText(localize('com_docvalidator_ask_prompt', { runId: run.id }));
     navigate('/c/new');
-  }, [localize, navigate, run, setMcpValues, setText]);
+  }, [localize, navigate, run, setMcpValues, setPendingText]);
 
   if (!run) {
     return null;
