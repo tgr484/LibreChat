@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { request } from '@librechat/data-provider';
+import { request } from 'librechat-data-provider';
 import type { UseQueryOptions } from '@tanstack/react-query';
 import type { DvDocument, DvProfile, DvRun, DvRunCreatePayload } from './types';
 
