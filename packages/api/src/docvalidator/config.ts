@@ -19,8 +19,23 @@ export function resetDocvalidatorConfigCache(): void {
   warnedMessages.clear();
 }
 
+/**
+ * The `docvalidator` yaml block reaches `appConfig` verbatim (the AppService
+ * copies the section through without `${VAR}` expansion), so a token written as
+ * `${DOCVALIDATOR_SERVICE_TOKEN}` arrives here verbatim. Treat any still
+ * templated value as unset so the env fallback below applies.
+ */
+const UNRESOLVED_TEMPLATE = /^\$\{[^}]*\}$/;
+function resolveValue(value: string | undefined, envValue: string | undefined): string {
+  const v = (value ?? '').trim();
+  if (!v || UNRESOLVED_TEMPLATE.test(v)) {
+    return (envValue ?? '').trim();
+  }
+  return v;
+}
+
 function resolveBaseURL(config: TDocvalidatorConfig): string | undefined {
-  const raw = (config.baseURL ?? process.env.DOCVALIDATOR_BASE_URL ?? '').trim();
+  const raw = resolveValue(config.baseURL, process.env.DOCVALIDATOR_BASE_URL);
   if (!raw) {
     return warnOnce('no baseURL — set docvalidator.baseURL or DOCVALIDATOR_BASE_URL');
   }
@@ -63,12 +78,12 @@ export function resolveDocvalidatorConfig(
   if (!baseURL) {
     return undefined;
   }
-  const serviceToken = (config.serviceToken ?? process.env.DOCVALIDATOR_SERVICE_TOKEN ?? '').trim();
+  const serviceToken = resolveValue(config.serviceToken, process.env.DOCVALIDATOR_SERVICE_TOKEN);
   if (!serviceToken) {
     return warnOnce('no serviceToken — set docvalidator.serviceToken or DOCVALIDATOR_SERVICE_TOKEN');
   }
 
-  const webURL = (config.webURL ?? '').trim().replace(/\/+$/, '');
+  const webURL = resolveValue(config.webURL, '').replace(/\/+$/, '');
   const dochubMCP = resolveDochubMCP(config);
   return {
     baseURL,
@@ -83,12 +98,8 @@ export function resolveDocvalidatorConfig(
 function resolveDochubMCP(
   config: TDocvalidatorConfig,
 ): DocvalidatorRuntimeConfig['dochubMCP'] | undefined {
-  const url = (config.dochubMCPURL ?? process.env.DOCHUB_MCP_AGENTS_URL ?? '').trim();
-  const serviceToken = (
-    config.dochubServiceToken ??
-    process.env.DOCHUB_MCP_SERVICE_TOKEN ??
-    ''
-  ).trim();
+  const url = resolveValue(config.dochubMCPURL, process.env.DOCHUB_MCP_AGENTS_URL);
+  const serviceToken = resolveValue(config.dochubServiceToken, process.env.DOCHUB_MCP_SERVICE_TOKEN);
   if (!url || !serviceToken) {
     return undefined;
   }
