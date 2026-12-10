@@ -1,0 +1,64 @@
+/**
+ * Client-side mirrors of the DocValidator REST responses the `/docvalidator`
+ * view consumes (`api/server/routes/docvalidator.js`). Field names stay in the
+ * service's snake_case so the view renders them without a translation layer.
+ */
+
+export type DvConversionStatus = 'pending' | 'converting' | 'done' | 'error' | string;
+
+export interface DvDocument {
+  id: number;
+  owner_id: number;
+  original_filename: string;
+  file_type: string;
+  conversion_status: DvConversionStatus;
+  conversion_error?: string | null;
+  page_count?: number | null;
+  page_unit?: string | null;
+  source?: string;
+  uploaded_at?: string;
+}
+
+export interface DvProfileRole {
+  key: string;
+  label?: string;
+  required?: boolean;
+}
+
+export interface DvProfile {
+  id: number;
+  key: string;
+  name: string;
+  description?: string | null;
+  roles: DvProfileRole[];
+  criteria_count?: number;
+}
+
+export interface DvRunResult {
+  criterion_id: number;
+  criterion_title?: string;
+  status: string;
+}
+
+export interface DvRunDocument {
+  role_key: string;
+  document_id: number;
+  original_filename?: string;
+}
+
+export interface DvRun {
+  /** REST answers with `id`, not `run_id` — do not guess. */
+  id: number;
+  status: string;
+  profile_name?: string | null;
+  results?: DvRunResult[];
+  documents?: DvRunDocument[];
+}
+
+export interface DvRunCreatePayload {
+  profile_key: string;
+  documents: Array<{ document_id: number; role_key?: string | null }>;
+  llm_mode?: string;
+  llm_model?: string | null;
+  llm_judge?: string | null;
+}
