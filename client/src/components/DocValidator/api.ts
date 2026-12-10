@@ -27,11 +27,11 @@ const isBusy = (status?: string): boolean =>
 
 /** Validation profiles for the picker. */
 export function useDvProfilesQuery(config?: UseQueryOptions<DvProfile[]>) {
-  return useQuery<DvProfile[]>(DvQueryKeys.profiles, () => request.get<DvProfile[]>(dv.profiles), {
-    retry: false,
-    staleTime: 60_000,
-    ...config,
-  });
+  return useQuery<DvProfile[]>(
+    DvQueryKeys.profiles,
+    () => request.get<{ profiles: DvProfile[] }>(dv.profiles).then((r) => r.profiles ?? []),
+    { retry: false, staleTime: 60_000, ...config },
+  );
 }
 
 /** Uploads one file through the proxy; the service starts conversion itself. */
