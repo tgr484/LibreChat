@@ -48,6 +48,9 @@ const STATUS_KEYS: Record<string, TranslationKeys> = {
   pending: 'com_docvalidator_status_pending',
   converting: 'com_docvalidator_status_converting',
   done: 'com_docvalidator_status_done',
+  // DocValidator settles runs as 'completed', not 'done' — without this the
+  // badge falls back to "pending" and the panel spins forever.
+  completed: 'com_docvalidator_status_done',
   error: 'com_docvalidator_status_error',
   running: 'com_docvalidator_status_running',
   failed: 'com_docvalidator_status_failed',
@@ -71,7 +74,7 @@ function StatusBadge({ status }: { status: string }) {
   const localize = useLocalize();
   const label = localize(STATUS_KEYS[status] ?? 'com_docvalidator_status_pending');
   const tone =
-    status === 'done'
+    status === 'done' || status === 'completed'
       ? 'text-status-success'
       : status === 'error' || status === 'failed'
         ? 'text-status-error'
@@ -175,7 +178,8 @@ function RunPanel({
   if (!run) {
     return null;
   }
-  const finished = run.status === 'done' || run.status === 'failed';
+  const finished =
+    run.status === 'done' || run.status === 'completed' || run.status === 'failed';
   const results = run.results ?? [];
   const completed = results.length;
   const percent =
