@@ -328,8 +328,11 @@ export default function DocValidatorView() {
     [setRoles],
   );
 
-  /* Seed auto-detected roles once per document; a key already present — even an
-     emptied one after a manual edit — is never touched again. */
+  /* Seed auto-detected roles once, and only from documents whose conversion is
+     done: a still-converting document answers with empty roles, so creating its
+     key early would freeze it empty forever. Once done — even with legitimately
+     empty roles (nothing recognized) — the key is written once; a key already
+     present, including one emptied by a manual edit, is never touched again. */
   useEffect(() => {
     const docs = preview?.documents;
     if (!docs) {
@@ -339,7 +342,7 @@ export default function DocValidatorView() {
       let changed = false;
       const next = { ...prev };
       for (const doc of docs) {
-        if (!(doc.document_id in next)) {
+        if (doc.conversion_status === 'done' && !(doc.document_id in next)) {
           next[doc.document_id] = doc.roles.map((role) => role.key);
           changed = true;
         }
