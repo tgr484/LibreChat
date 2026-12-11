@@ -28,6 +28,7 @@ import {
   useCreateDvRunMutation,
   useDvCriteriaGroupQuery,
   useDvDocumentQuery,
+  useDvPackagePreviewQuery,
   useDvProfilesQuery,
   useDvRunQuery,
   useUploadDvDocumentMutation,
@@ -81,13 +82,13 @@ function StatusBadge({ status }: { status: string }) {
 function DocRow({
   id,
   roles,
-  role,
-  onRole,
+  selected,
+  onToggle,
 }: {
   id: number;
   roles: DvProfileRole[];
-  role: string;
-  onRole: (id: number, role: string) => void;
+  selected: string[];
+  onToggle: (id: number, roleKey: string) => void;
 }) {
   const localize = useLocalize();
   const { data, isLoading, isError } = useDvDocumentQuery(id);
@@ -95,7 +96,7 @@ function DocRow({
   const ready = status === 'done';
 
   return (
-    <div className="flex flex-col gap-2 border-b border-border-light py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 border-b border-border-light py-3 last:border-b-0">
       <div className="flex min-w-0 items-center gap-2">
         <FileText className="size-4 flex-shrink-0 text-text-secondary" aria-hidden="true" />
         <div className="min-w-0">
@@ -118,23 +119,32 @@ function DocRow({
           </div>
         </div>
       </div>
-      <label className="flex items-center gap-2 text-sm text-text-secondary">
-        <span className="whitespace-nowrap">{localize('com_docvalidator_role')}</span>
-        <select
-          className="h-9 w-full rounded-md border border-border-medium bg-surface-primary px-2 text-sm text-text-primary disabled:opacity-50 sm:w-44"
-          value={role}
-          disabled={!ready}
-          onChange={(event) => onRole(id, event.target.value)}
-        >
-          <option value="">{localize('com_docvalidator_role_auto')}</option>
-          {roles.map((item) => (
-            <option key={item.key} value={item.key}>
-              {item.label || item.key}
-              {item.required ? ' *' : ''}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs text-text-secondary">{localize('com_docvalidator_role')}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {roles.map((item) => {
+            const active = selected.includes(item.key);
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={active}
+                disabled={!ready}
+                onClick={() => onToggle(id, item.key)}
+                className={cn(
+                  'rounded-full border px-3 py-1 text-xs transition-colors disabled:opacity-50',
+                  active
+                    ? 'border-border-medium bg-surface-primary text-text-primary'
+                    : 'border-transparent bg-surface-tertiary text-text-secondary',
+                )}
+              >
+                {item.label || item.key}
+                {item.required ? ' *' : ''}
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
@@ -275,6 +285,8 @@ export default function DocValidatorView() {
   const uploadMutation = useUploadDvDocumentMutation();
   const createRunMutation = useCreateDvRunMutation();
   const runQuery = useDvRunQuery(runId ?? 0, { enabled: runId != null });
+  const previewQuery = useDvPackagePreviewQuery(profileKey, docIds);
+  const preview = previewQuery.data;
 
   useDocumentTitle(`${localize('com_docvalidator_title')} | LibreChat`);
 
@@ -303,27 +315,113 @@ export default function DocValidatorView() {
     [uploadMutation],
   );
 
-  const handleRole = useCallback((id: number, role: string) => {
-    setRoles((prev) => ({ ...prev, [id]: role }));
-  }, []);
+  const handleToggleRole = useCallback(
+    (id: number, roleKey: string) => {
+      setRoles((prev) => {
+        const current = prev[id] ?? [];
+        const next = current.includes(roleKey)
+          ? current.filter((key) => key !== roleKey)
+          : [...current, roleKey];
+        return { ...prev, [id]: next };
+      });
+    },
+    [setRoles],
+  );
+
+  /* Seed auto-detected roles once per document; a key already present — even an
+     emptied one after a manual edit — is never touched again. */
+  useEffect(() => {
+    const docs = preview?.documents;
+    if (!docs) {
+      return;
+    }
+    setRoles((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const doc of docs) {
+        if (!(doc.document_id in next)) {
+          next[doc.document_id] = doc.roles.map((role) => role.key);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [preview, setRoles]);
+
+  const requiredRoles = useMemo<Array<{ key: string; label: string }>>(() => {
+    if (preview?.required && preview.required.length > 0) {
+      return preview.required;
+    }
+    return (selectedProfile?.roles ?? [])
+      .filter((role) => role.required)
+      .map((role) => ({ key: role.key, label: role.label || role.key }));
+  }, [preview, selectedProfile]);
+
+  /* Coverage is computed locally from the chosen roles, so manual edits reflect
+     immediately; the preview only supplies the covering document's filename. */
+  const coverageRows = useMemo(() => {
+    if (!preview) {
+      return null;
+    }
+    return requiredRoles.map((role) => {
+      const closerId = docIds.find((id) => (roles[id] ?? []).includes(role.key));
+      return {
+        key: role.key,
+        label: role.label,
+        covered: closerId != null,
+        filename:
+          closerId != null
+            ? preview.documents.find((doc) => doc.document_id === closerId)?.filename
+            : undefined,
+      };
+    });
+  }, [docIds, preview, requiredRoles, roles]);
+
+  const missingRoles = useMemo(
+    () => (coverageRows ?? []).filter((row) => !row.covered),
+    [coverageRows],
+  );
+
+  const allDocumentsDone = useMemo(() => {
+    const docs = preview?.documents;
+    if (!docs || docIds.length === 0) {
+      return false;
+    }
+    return docIds.every(
+      (id) => docs.find((doc) => doc.document_id === id)?.conversion_status === 'done',
+    );
+  }, [docIds, preview]);
+
+  const packageBlocked = !allDocumentsDone || missingRoles.length > 0;
 
   const startValidation = useCallback(() => {
     if (!profileKey || docIds.length === 0) {
       return;
     }
-    const documents = docIds.map((id) => ({
-      document_id: id,
-      role_key: roles[id] ? roles[id] : null,
-    }));
+    const documents: Array<{ document_id: number; role_key: string | null }> = [];
+    for (const id of docIds) {
+      const selected = roles[id] ?? [];
+      if (selected.length > 0) {
+        for (const roleKey of selected) {
+          documents.push({ document_id: id, role_key: roleKey });
+        }
+      } else {
+        documents.push({ document_id: id, role_key: null });
+      }
+    }
     createRunMutation.mutate(
       { profile_key: profileKey, documents },
       { onSuccess: (run) => setRunId(run.id) },
     );
-  }, [createRunMutation, docIds, profileKey, roles]);
+  }, [createRunMutation, docIds, profileKey, roles, setRunId]);
 
   const uploadError = uploadMutation.error as { response?: { data?: { error?: string } } } | null;
   const runError = createRunMutation.error as { response?: { data?: { error?: string } } } | null;
-  const canStart = !!profileKey && docIds.length > 0 && !createRunMutation.isLoading;
+  const canStart =
+    !!profileKey &&
+    docIds.length > 0 &&
+    !createRunMutation.isLoading &&
+    !packageBlocked;
 
   useEffect(() => {
     if (profiles.length === 1 && !profileKey) {
@@ -396,13 +494,55 @@ export default function DocValidatorView() {
                     key={id}
                     id={id}
                     roles={selectedProfile?.roles ?? []}
-                    role={roles[id] ?? ''}
-                    onRole={handleRole}
+                    selected={roles[id] ?? []}
+                    onToggle={handleToggleRole}
                   />
                 ))
               )}
             </div>
           </Panel>
+
+          {coverageRows && coverageRows.length > 0 && (
+            <Panel>
+              <SectionTitle>{localize('com_docvalidator_coverage')}</SectionTitle>
+              <ul className="flex flex-col gap-2">
+                {coverageRows.map((row) => (
+                  <li key={row.key} className="flex min-w-0 items-center gap-2 text-sm">
+                    {row.covered ? (
+                      <CheckCircle2
+                        className="size-4 flex-shrink-0 text-status-success"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <AlertCircle
+                        className="size-4 flex-shrink-0 text-status-error"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="font-medium text-text-primary">{row.label}</span>
+                    <span className="text-text-secondary">
+                      {localize(
+                        row.covered
+                          ? 'com_docvalidator_coverage_covered'
+                          : 'com_docvalidator_coverage_missing',
+                      )}
+                    </span>
+                    {row.covered && row.filename && (
+                      <span className="min-w-0 truncate text-text-secondary">{row.filename}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {missingRoles.length > 0 && (
+                <p className="mt-3 inline-flex items-start gap-1.5 text-sm text-status-error">
+                  <AlertCircle className="mt-0.5 size-4 flex-shrink-0" aria-hidden="true" />
+                  {localize('com_docvalidator_missing_roles', {
+                    roles: missingRoles.map((row) => row.label).join(', '),
+                  })}
+                </p>
+              )}
+            </Panel>
+          )}
 
           <Panel>
             <SectionTitle>{localize('com_docvalidator_start')}</SectionTitle>
@@ -443,6 +583,12 @@ export default function DocValidatorView() {
               <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
                 <AlertCircle className="size-4" aria-hidden="true" />
                 {runError.response.data.error}
+              </p>
+            )}
+            {docIds.length > 0 && packageBlocked && (
+              <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
+                <AlertCircle className="size-4 flex-shrink-0" aria-hidden="true" />
+                {localize('com_docvalidator_start_blocked_incomplete')}
               </p>
             )}
             <p className="mt-2 text-xs text-text-muted">{localize('com_docvalidator_start_hint')}</p>

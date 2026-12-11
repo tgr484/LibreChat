@@ -2,17 +2,20 @@ import { logger } from '@librechat/data-schemas';
 
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types';
-import type { DocvalidatorRunCreatePayload } from './types';
+import type { DocvalidatorPackagePreviewPayload, DocvalidatorRunCreatePayload } from './types';
 import { createDocvalidatorClient, DocvalidatorError } from './client';
 import { resolveDocvalidatorConfig } from './config';
 
+import type { DocvalidatorClient } from './client';
+
 type Failure = { ok: false; status: number; message: string };
+type Opened = { ok: true; client: DocvalidatorClient };
 
 /**
  * A client acting as the requesting user. The identity comes from the session
  * only, so a model can never validate documents belonging to someone else.
  */
-function openDocvalidator(req: ServerRequest): { client: ReturnType<typeof createDocvalidatorClient> } | Failure {
+function openDocvalidator(req: ServerRequest): Opened | Failure {
   const config = resolveDocvalidatorConfig(req.config?.docvalidator);
   if (!config) {
     return { ok: false, status: 503, message: 'DocValidator integration is not configured' };
@@ -82,14 +85,15 @@ export async function uploadDocvalidatorDocumentHandler(
   req: ServerRequest & { file?: { buffer: Buffer; originalname: string; mimetype: string } },
   res: Response,
 ): Promise<Response> {
-  if (!req.file?.buffer?.length) {
+  const file = req.file;
+  if (!file?.buffer?.length) {
     return res.status(400).json({ error: 'No file was uploaded' });
   }
   const result = await run(req, 'upload', (client) =>
     client.uploadDocument({
-      bytes: req.file.buffer,
-      filename: req.file.originalname,
-      mimetype: req.file.mimetype,
+      bytes: file.buffer,
+      filename: file.originalname,
+      mimetype: file.mimetype,
     }),
   );
   if ((result as Failure).ok === false) {
@@ -144,6 +148,28 @@ export async function createDocvalidatorRunHandler(
     return sendFailure(res, result as Failure);
   }
   return res.status(201).json(result);
+}
+
+/** `POST /api/docvalidator/validation-runs/package-preview` — auto roles and coverage. */
+export async function previewDocvalidatorPackageHandler(
+  req: ServerRequest & { body?: DocvalidatorPackagePreviewPayload },
+  res: Response,
+): Promise<Response> {
+  const payload = req.body;
+  const validIds =
+    Array.isArray(payload?.document_ids) &&
+    payload.document_ids.length > 0 &&
+    payload.document_ids.every((id) => Number.isInteger(id) && id > 0);
+  if (typeof payload?.profile_key !== 'string' || payload.profile_key.trim() === '' || !validIds) {
+    return res
+      .status(400)
+      .json({ error: 'profile_key and a non-empty document_ids array of positive integers are required' });
+  }
+  const result = await run(req, 'package preview', (client) => client.packagePreview(payload));
+  if ((result as Failure).ok === false) {
+    return sendFailure(res, result as Failure);
+  }
+  return res.status(200).json(result);
 }
 
 /** `GET /api/docvalidator/validation-runs/:id` — polling the run result. */

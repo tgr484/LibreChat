@@ -77,3 +77,23 @@ export interface DvRunCreatePayload {
   llm_model?: string | null;
   llm_judge?: string | null;
 }
+
+export interface DvPreviewRole {
+  key: string;
+  label: string;
+  confidence: number;
+}
+
+export interface DvPreviewDocument {
+  document_id: number;
+  filename: string;
+  conversion_status: string;
+  roles: DvPreviewRole[];
+}
+
+export interface DvPackagePreview {
+  profile_key: string;
+  required: Array<{ key: string; label: string }>;
+  documents: DvPreviewDocument[];
+  auto_coverage: { covered: string[]; missing: string[] };
+}

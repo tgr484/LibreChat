@@ -7,6 +7,6 @@ import { atomWithStorage } from 'jotai/utils';
  * last run id are remembered here.
  */
 export const dvDocIdsAtom = atomWithStorage<number[]>('docvalidator.docIds', []);
-export const dvRolesAtom = atomWithStorage<Record<number, string>>('docvalidator.roles', {});
+export const dvRolesAtom = atomWithStorage<Record<number, string[]>>('docvalidator.roles.v2', {});
 export const dvProfileKeyAtom = atomWithStorage<string>('docvalidator.profileKey', '');
 export const dvRunIdAtom = atomWithStorage<number | null>('docvalidator.runId', null);

@@ -5,6 +5,8 @@ import type { AxiosInstance } from 'axios';
 import type {
   DocvalidatorCriteriaGroup,
   DocvalidatorDocument,
+  DocvalidatorPackagePreview,
+  DocvalidatorPackagePreviewPayload,
   DocvalidatorProfile,
   DocvalidatorRun,
   DocvalidatorRunCreatePayload,
@@ -33,6 +35,7 @@ export interface DocvalidatorClient {
   getCriteriaGroup(groupId: number): Promise<DocvalidatorCriteriaGroup>;
   createRun(payload: DocvalidatorRunCreatePayload): Promise<DocvalidatorRun>;
   getRun(runId: number): Promise<DocvalidatorRun>;
+  packagePreview(payload: DocvalidatorPackagePreviewPayload): Promise<DocvalidatorPackagePreview>;
 }
 
 export interface DocvalidatorClientParams {
@@ -118,7 +121,11 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
 
     uploadDocument: ({ bytes, filename, mimetype }) => {
       const form = new FormData();
-      form.append('file', new Blob([bytes], { type: mimetype ?? 'application/octet-stream' }), filename);
+      // Copy into a plain ArrayBuffer-backed view: BlobPart rejects Buffer's
+      // ArrayBufferLike (SharedArrayBuffer has no `resize`).
+      const view = new Uint8Array(bytes.byteLength);
+      view.set(bytes);
+      form.append('file', new Blob([view], { type: mimetype ?? 'application/octet-stream' }), filename);
       return request<DocvalidatorDocument>({
         route: '/api/documents',
         url: '/api/documents',
@@ -156,6 +163,14 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
         route: '/api/validation-runs/{id}',
         url: `/api/validation-runs/${runId}`,
         method: 'get',
+      }),
+
+    packagePreview: (payload) =>
+      request<DocvalidatorPackagePreview>({
+        route: '/api/validation-runs/package-preview',
+        url: '/api/validation-runs/package-preview',
+        method: 'post',
+        data: payload,
       }),
   };
 }

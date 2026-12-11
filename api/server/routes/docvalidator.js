@@ -8,6 +8,7 @@ const {
   getDocvalidatorCriteriaHandler,
   createDocvalidatorRunHandler,
   getDocvalidatorRunHandler,
+  previewDocvalidatorPackageHandler,
 } = require('@librechat/api');
 const { requireJwtAuth, checkBan, configMiddleware } = require('~/server/middleware');
 
@@ -62,6 +63,12 @@ router.get('/criteria-groups/:id', getDocvalidatorCriteriaHandler);
  * @route POST /api/docvalidator/validation-runs
  */
 router.post('/validation-runs', createDocvalidatorRunHandler);
+
+/**
+ * Previews a package: auto-detected roles per document and required-role coverage.
+ * @route POST /api/docvalidator/validation-runs/package-preview
+ */
+router.post('/validation-runs/package-preview', previewDocvalidatorPackageHandler);
 
 /**
  * Polls a validation run.

@@ -98,3 +98,28 @@ export interface DocvalidatorRunCreatePayload {
   llm_model?: string | null;
   llm_judge?: string | null;
 }
+
+export interface DocvalidatorPreviewRole {
+  key: string;
+  label: string;
+  confidence: number;
+}
+
+export interface DocvalidatorPreviewDocument {
+  document_id: number;
+  filename: string;
+  conversion_status: string;
+  roles: DocvalidatorPreviewRole[];
+}
+
+export interface DocvalidatorPackagePreview {
+  profile_key: string;
+  required: Array<{ key: string; label: string }>;
+  documents: DocvalidatorPreviewDocument[];
+  auto_coverage: { covered: string[]; missing: string[] };
+}
+
+export interface DocvalidatorPackagePreviewPayload {
+  profile_key: string;
+  document_ids: number[];
+}

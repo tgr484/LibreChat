@@ -4,6 +4,7 @@ import type { UseQueryOptions } from '@tanstack/react-query';
 import type {
   DvCriteriaGroup,
   DvDocument,
+  DvPackagePreview,
   DvProfile,
   DvRun,
   DvRunCreatePayload,
@@ -21,6 +22,7 @@ const dv = {
   criteriaGroup: (id: number) => `/api/docvalidator/criteria-groups/${id}`,
   runs: '/api/docvalidator/validation-runs',
   run: (id: number) => `/api/docvalidator/validation-runs/${id}`,
+  packagePreview: '/api/docvalidator/validation-runs/package-preview',
 };
 
 export const DvQueryKeys = {
@@ -28,6 +30,8 @@ export const DvQueryKeys = {
   document: (id: number) => ['docvalidator', 'document', id],
   criteriaGroup: (id: number) => ['docvalidator', 'criteria-group', id],
   run: (id: number) => ['docvalidator', 'run', id],
+  packagePreview: (profileKey: string, docIds: number[]) =>
+    ['docvalidator', 'package-preview', profileKey, ...[...docIds].sort((a, b) => a - b)],
 };
 
 const isBusy = (status?: string): boolean =>
@@ -70,6 +74,24 @@ export function useDvDocumentQuery(id: number, config?: UseQueryOptions<DvDocume
       retry: false,
       refetchInterval: (data?: DvDocument) => (isBusy(data?.conversion_status) ? 4000 : false),
       ...config,
+    },
+  );
+}
+
+/** Package preview: auto-detected roles and required-role coverage; polls while converting. */
+export function useDvPackagePreviewQuery(profileKey: string, docIds: number[]) {
+  return useQuery<DvPackagePreview>(
+    DvQueryKeys.packagePreview(profileKey, docIds),
+    () =>
+      request.post(dv.packagePreview, {
+        profile_key: profileKey,
+        document_ids: docIds,
+      }) as Promise<DvPackagePreview>,
+    {
+      enabled: !!profileKey && docIds.length > 0,
+      retry: false,
+      refetchInterval: (data?: DvPackagePreview) =>
+        (data?.documents ?? []).some((doc) => isBusy(doc.conversion_status)) ? 4000 : false,
     },
   );
 }
