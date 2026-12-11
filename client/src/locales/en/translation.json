@@ -38,6 +38,7 @@
   "com_docvalidator_ask_in_chat": "Ask in chat",
   "com_docvalidator_ask_prompt": "Show the status and report for run #{{runId}}",
   "com_docvalidator_recommendation": "Recommendation:",
+  "com_docvalidator_retry": "Retry",
   "com_docvalidator_new_run": "New run",
   "com_docvalidator_stop": "Stop",
   "com_docvalidator_status_cancelling": "Stopping…",

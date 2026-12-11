@@ -44,12 +44,25 @@ export const isBusy = (status?: string): boolean =>
   status === 'running' ||
   status === 'cancelling';
 
+/**
+ * The gateway blips (503 rate-limit bursts) must not freeze the view: retry
+ * transient failures a couple of times, but never hammer on 4xx — those mean
+ * the request itself is wrong (auth, ownership, validation).
+ */
+const retryOnTransient = (failureCount: number, error: unknown): boolean => {
+  const status = (error as { response?: { status?: number } })?.response?.status;
+  if (status != null && status >= 400 && status < 500) {
+    return false;
+  }
+  return failureCount < 2;
+};
+
 /** Validation profiles for the picker. */
 export function useDvProfilesQuery(config?: UseQueryOptions<DvProfile[]>) {
   return useQuery<DvProfile[]>(
     DvQueryKeys.profiles,
     () => request.get<{ profiles: DvProfile[] }>(dv.profiles).then((r) => r.profiles ?? []),
-    { retry: false, staleTime: 60_000, ...config },
+    { retry: retryOnTransient, staleTime: 60_000, ...config },
   );
 }
 
@@ -58,7 +71,7 @@ export function useDvCriteriaGroupQuery(groupId: number | undefined, config?: Us
   return useQuery<DvCriteriaGroup>(
     DvQueryKeys.criteriaGroup(groupId ?? 0),
     () => request.get<DvCriteriaGroup>(dv.criteriaGroup(groupId as number)),
-    { enabled: groupId != null && groupId > 0, retry: false, staleTime: 300_000, ...config },
+    { enabled: groupId != null && groupId > 0, retry: retryOnTransient, staleTime: 300_000, ...config },
   );
 }
 
@@ -78,8 +91,10 @@ export function useDvDocumentQuery(id: number, config?: UseQueryOptions<DvDocume
     () => request.get<DvDocument>(dv.document(id)),
     {
       enabled: id > 0,
-      retry: false,
-      refetchInterval: (data?: DvDocument) => (isBusy(data?.conversion_status) ? 4000 : false),
+      retry: retryOnTransient,
+      // A row stuck on a transient failure must heal itself, not wait for a reload.
+      refetchInterval: (data?: DvDocument, query?: { state: { status: string } }) =>
+        query?.state.status === 'error' ? 5000 : isBusy(data?.conversion_status) ? 4000 : false,
       ...config,
     },
   );
@@ -96,9 +111,13 @@ export function useDvPackagePreviewQuery(profileKey: string, docIds: number[]) {
       }) as Promise<DvPackagePreview>,
     {
       enabled: !!profileKey && docIds.length > 0,
-      retry: false,
-      refetchInterval: (data?: DvPackagePreview) =>
-        (data?.documents ?? []).some((doc) => isBusy(doc.conversion_status)) ? 4000 : false,
+      retry: retryOnTransient,
+      refetchInterval: (data?: DvPackagePreview, query?: { state: { status: string } }) =>
+        query?.state.status === 'error'
+          ? 5000
+          : (data?.documents ?? []).some((doc) => isBusy(doc.conversion_status))
+            ? 4000
+            : false,
     },
   );
 }
@@ -134,8 +153,9 @@ export function useAskDvRunMutation() {
 export function useDvRunQuery(id: number, config?: UseQueryOptions<DvRun>) {
   return useQuery<DvRun>(DvQueryKeys.run(id), () => request.get<DvRun>(dv.run(id)), {
     enabled: id > 0,
-    retry: false,
-    refetchInterval: (data?: DvRun) => (isBusy(data?.status) ? 5000 : false),
+    retry: retryOnTransient,
+    refetchInterval: (data?: DvRun, query?: { state: { status: string } }) =>
+      query?.state.status === 'error' ? 5000 : isBusy(data?.status) ? 5000 : false,
     ...config,
   });
 }

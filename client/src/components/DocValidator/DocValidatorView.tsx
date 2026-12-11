@@ -103,7 +103,7 @@ function DocRow({
   onToggle: (id: number, roleKey: string) => void;
 }) {
   const localize = useLocalize();
-  const { data, isLoading, isError } = useDvDocumentQuery(id);
+  const { data, isLoading, isError, refetch, isFetching } = useDvDocumentQuery(id);
   const status = data?.conversion_status ?? 'pending';
   const ready = status === 'done';
 
@@ -119,7 +119,17 @@ function DocRow({
             {isLoading ? (
               <Spinner className="size-3" />
             ) : isError ? (
-              <span className="text-status-error">{localize('com_docvalidator_status_error')}</span>
+              <span className="flex items-center gap-2 text-status-error">
+                {localize('com_docvalidator_status_error')}
+                <button
+                  type="button"
+                  onClick={() => void refetch()}
+                  disabled={isFetching}
+                  className="text-text-link hover:underline disabled:opacity-50"
+                >
+                  {localize('com_docvalidator_retry')}
+                </button>
+              </span>
             ) : (
               <StatusBadge status={status} />
             )}

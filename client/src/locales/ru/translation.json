@@ -38,6 +38,7 @@
   "com_docvalidator_ask_in_chat": "Спросить в чате",
   "com_docvalidator_ask_prompt": "Покажи статус и отчёт прогона №{{runId}}",
   "com_docvalidator_recommendation": "Рекомендация:",
+  "com_docvalidator_retry": "Повторить",
   "com_docvalidator_new_run": "Новый прогон",
   "com_docvalidator_stop": "Остановить",
   "com_docvalidator_status_cancelling": "Остановка…",
