@@ -14,7 +14,9 @@ import {
   RotateCcw,
   Send,
   Square,
+  Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   Accordion,
@@ -96,11 +98,13 @@ function DocRow({
   roles,
   selected,
   onToggle,
+  onRemove,
 }: {
   id: number;
   roles: DvProfileRole[];
   selected: string[];
   onToggle: (id: number, roleKey: string) => void;
+  onRemove: (id: number) => void;
 }) {
   const localize = useLocalize();
   const { data, isLoading, isError, refetch, isFetching } = useDvDocumentQuery(id);
@@ -140,6 +144,15 @@ function DocRow({
             )}
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => onRemove(id)}
+          aria-label={localize('com_docvalidator_remove')}
+          title={localize('com_docvalidator_remove')}
+          className="ml-auto flex-shrink-0 rounded-md p-1.5 text-text-muted transition-colors hover:bg-surface-secondary hover:text-text-primary"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
       </div>
       <div className="flex flex-col gap-1.5">
         <span className="text-xs text-text-secondary">{localize('com_docvalidator_role')}</span>
@@ -513,24 +526,55 @@ export default function DocValidatorView() {
     [uploadMutation],
   );
 
+  /* One document per role (the service enforces it): selecting a role that
+     another document already holds moves it here instead of failing the start. */
   const handleToggleRole = useCallback(
     (id: number, roleKey: string) => {
       setRoles((prev) => {
         const current = prev[id] ?? [];
-        const next = current.includes(roleKey)
-          ? current.filter((key) => key !== roleKey)
-          : [...current, roleKey];
-        return { ...prev, [id]: next };
+        if (current.includes(roleKey)) {
+          return { ...prev, [id]: current.filter((key) => key !== roleKey) };
+        }
+        const next: Record<number, string[]> = {};
+        for (const [docId, keys] of Object.entries(prev)) {
+          next[Number(docId)] =
+            Number(docId) === id ? [...keys, roleKey] : keys.filter((key) => key !== roleKey);
+        }
+        return next;
       });
     },
     [setRoles],
   );
 
+  /* Removing drops the document from the package only — the file stays in the
+     DocValidator library and can be re-added by a new upload. */
+  const handleRemoveDoc = useCallback(
+    (id: number) => {
+      setDocIds((prev) => prev.filter((item) => item !== id));
+      setRoles((prev) => {
+        if (!(id in prev)) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    },
+    [setDocIds, setRoles],
+  );
+
+  const handleClearDocs = useCallback(() => {
+    setDocIds([]);
+    setRoles({});
+  }, [setDocIds, setRoles]);
+
   /* Seed auto-detected roles once, and only from documents whose conversion is
      done: a still-converting document answers with empty roles, so creating its
      key early would freeze it empty forever. Once done — even with legitimately
      empty roles (nothing recognized) — the key is written once; a key already
-     present, including one emptied by a manual edit, is never touched again. */
+     present, including one emptied by a manual edit, is never touched again.
+     A role already held by another document is skipped: duplicates would fail
+     the start with "роль уже занята". */
   useEffect(() => {
     const docs = preview?.documents;
     if (!docs) {
@@ -539,9 +583,18 @@ export default function DocValidatorView() {
     setRoles((prev) => {
       let changed = false;
       const next = { ...prev };
+      const taken = new Set<string>();
+      for (const keys of Object.values(next)) {
+        for (const key of keys) {
+          taken.add(key);
+        }
+      }
       for (const doc of docs) {
         if (doc.conversion_status === 'done' && !(doc.document_id in next)) {
-          next[doc.document_id] = doc.roles.map((role) => role.key);
+          const fresh = doc.roles
+            .map((role) => role.key)
+            .filter((key) => (taken.has(key) ? false : taken.add(key)));
+          next[doc.document_id] = fresh;
           changed = true;
         }
       }
@@ -681,6 +734,12 @@ export default function DocValidatorView() {
                 )}
                 {localize('com_docvalidator_upload')}
               </Button>
+              {docIds.length > 0 && (
+                <Button type="button" variant="ghost" size="sm" onClick={handleClearDocs}>
+                  <Trash2 className="mr-1.5 size-4" aria-hidden="true" />
+                  {localize('com_docvalidator_clear_docs')}
+                </Button>
+              )}
               <span className="text-xs text-text-muted">{localize('com_docvalidator_upload_hint')}</span>
             </div>
             {uploadError?.response?.data?.error && (
@@ -702,6 +761,7 @@ export default function DocValidatorView() {
                     roles={selectedProfile?.roles ?? []}
                     selected={roles[id] ?? []}
                     onToggle={handleToggleRole}
+                    onRemove={handleRemoveDoc}
                   />
                 ))
               )}
