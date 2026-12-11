@@ -53,6 +53,14 @@ export interface DvRunResult {
   criterion_id: number;
   criterion_title?: string;
   status: string;
+  criterion_description?: string | null;
+  doc_role?: string | null;
+  page_reference?: string | null;
+  evidence_quote?: string | null;
+  defect_quote?: string | null;
+  recommendation?: string | null;
+  judge_status?: string | null;
+  judge_comment?: string | null;
 }
 
 export interface DvRunDocument {
@@ -76,6 +84,21 @@ export interface DvRunCreatePayload {
   llm_mode?: string;
   llm_model?: string | null;
   llm_judge?: string | null;
+}
+
+export interface DvAskTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface DvAskPayload {
+  question: string;
+  history: DvAskTurn[];
+}
+
+export interface DvAskAnswer {
+  run_id: number;
+  answer: string;
 }
 
 export interface DvPreviewRole {

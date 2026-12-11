@@ -123,3 +123,18 @@ export interface DocvalidatorPackagePreviewPayload {
   profile_key: string;
   document_ids: number[];
 }
+
+export interface DocvalidatorAskTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface DocvalidatorAskPayload {
+  question: string;
+  history: DocvalidatorAskTurn[];
+}
+
+export interface DocvalidatorAskAnswer {
+  run_id: number;
+  answer: string;
+}

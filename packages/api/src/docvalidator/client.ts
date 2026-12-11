@@ -3,6 +3,8 @@ import { logger } from '@librechat/data-schemas';
 
 import type { AxiosInstance } from 'axios';
 import type {
+  DocvalidatorAskAnswer,
+  DocvalidatorAskPayload,
   DocvalidatorCriteriaGroup,
   DocvalidatorDocument,
   DocvalidatorPackagePreview,
@@ -35,6 +37,8 @@ export interface DocvalidatorClient {
   getCriteriaGroup(groupId: number): Promise<DocvalidatorCriteriaGroup>;
   createRun(payload: DocvalidatorRunCreatePayload): Promise<DocvalidatorRun>;
   getRun(runId: number): Promise<DocvalidatorRun>;
+  cancelRun(runId: number): Promise<DocvalidatorRun>;
+  askRun(runId: number, payload: DocvalidatorAskPayload): Promise<DocvalidatorAskAnswer>;
   packagePreview(payload: DocvalidatorPackagePreviewPayload): Promise<DocvalidatorPackagePreview>;
 }
 
@@ -58,6 +62,9 @@ function detailOf(data: unknown): string {
   return detail == null ? '' : JSON.stringify(detail).slice(0, 300);
 }
 
+/** Ask runs an LLM over the package and can be slow, so it outlives the instance timeout. */
+const ASK_TIMEOUT_MS = 180_000;
+
 export function createDocvalidatorClient(params: DocvalidatorClientParams): DocvalidatorClient {
   const { config, ldapId } = params;
   const http =
@@ -78,6 +85,8 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
     method: 'get' | 'post';
     data?: unknown;
     headers?: Record<string, string>;
+    /** Overrides the instance timeout for this call only (undefined keeps the default). */
+    timeoutMs?: number;
   }): Promise<TResponse> {
     const startedAt = Date.now();
     let status: number;
@@ -88,6 +97,7 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
         method: options.method,
         data: options.data,
         headers: options.headers,
+        timeout: options.timeoutMs,
       });
       status = response.status;
       payload = response.data;
@@ -163,6 +173,22 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
         route: '/api/validation-runs/{id}',
         url: `/api/validation-runs/${runId}`,
         method: 'get',
+      }),
+
+    cancelRun: (runId) =>
+      request<DocvalidatorRun>({
+        route: '/api/validation-runs/{id}/cancel',
+        url: `/api/validation-runs/${runId}/cancel`,
+        method: 'post',
+      }),
+
+    askRun: (runId, payload) =>
+      request<DocvalidatorAskAnswer>({
+        route: '/api/validation-runs/{id}/ask',
+        url: `/api/validation-runs/${runId}/ask`,
+        method: 'post',
+        data: payload,
+        timeoutMs: ASK_TIMEOUT_MS,
       }),
 
     packagePreview: (payload) =>

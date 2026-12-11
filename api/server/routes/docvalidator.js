@@ -8,6 +8,8 @@ const {
   getDocvalidatorCriteriaHandler,
   createDocvalidatorRunHandler,
   getDocvalidatorRunHandler,
+  cancelDocvalidatorRunHandler,
+  askDocvalidatorRunHandler,
   previewDocvalidatorPackageHandler,
 } = require('@librechat/api');
 const { requireJwtAuth, checkBan, configMiddleware } = require('~/server/middleware');
@@ -75,6 +77,18 @@ router.post('/validation-runs/package-preview', previewDocvalidatorPackageHandle
  * @route GET /api/docvalidator/validation-runs/:id
  */
 router.get('/validation-runs/:id', getDocvalidatorRunHandler);
+
+/**
+ * Cancels a running validation.
+ * @route POST /api/docvalidator/validation-runs/:id/cancel
+ */
+router.post('/validation-runs/:id/cancel', cancelDocvalidatorRunHandler);
+
+/**
+ * Asks a question about a run's package (the answer may take a while).
+ * @route POST /api/docvalidator/validation-runs/:id/ask
+ */
+router.post('/validation-runs/:id/ask', askDocvalidatorRunHandler);
 
 // Multer errors arrive before any handler; answer like the handlers do.
 router.use((err, _req, res, _next) => {

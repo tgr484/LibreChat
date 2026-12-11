@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useSetRecoilState } from 'recoil';
 import { useAtom, useSetAtom } from 'jotai';
@@ -11,6 +11,9 @@ import {
   ListChecks,
   Loader2,
   MessageSquare,
+  RotateCcw,
+  Send,
+  Square,
   Upload,
 } from 'lucide-react';
 import {
@@ -22,9 +25,13 @@ import {
   Label,
   Progress,
   Spinner,
+  TextareaAutosize,
 } from '@librechat/client';
-import type { DvProfile, DvProfileRole, DvRun } from './types';
+import type { DvAskTurn, DvProfile, DvProfileRole, DvRun } from './types';
 import {
+  isBusy,
+  useAskDvRunMutation,
+  useCancelDvRunMutation,
   useCreateDvRunMutation,
   useDvCriteriaGroupQuery,
   useDvDocumentQuery,
@@ -33,7 +40,7 @@ import {
   useDvRunQuery,
   useUploadDvDocumentMutation,
 } from './api';
-import { dvDocIdsAtom, dvProfileKeyAtom, dvRolesAtom, dvRunIdAtom } from './state';
+import { dvDocIdsAtom, dvProfileKeyAtom, dvQaAtom, dvRolesAtom, dvRunIdAtom } from './state';
 import { useGetStartupConfig } from '~/data-provider';
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
@@ -54,6 +61,8 @@ const STATUS_KEYS: Record<string, TranslationKeys> = {
   error: 'com_docvalidator_status_error',
   running: 'com_docvalidator_status_running',
   failed: 'com_docvalidator_status_failed',
+  cancelling: 'com_docvalidator_status_cancelling',
+  cancelled: 'com_docvalidator_status_cancelled',
 };
 
 function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -156,15 +165,18 @@ function RunPanel({
   run,
   webURL,
   criteriaCount,
+  onNewRun,
 }: {
   run: DvRun | undefined;
   webURL?: string;
   criteriaCount?: number;
+  onNewRun: () => void;
 }) {
   const localize = useLocalize();
   const navigate = useNavigate();
   const setPendingText = useSetRecoilState(store.pendingComposerTextByConvoId(Constants.NEW_CONVO));
   const setMcpValues = useSetAtom(mcpValuesAtomFamily(Constants.NEW_CONVO));
+  const cancelMutation = useCancelDvRunMutation();
 
   const askInChat = useCallback(() => {
     if (!run) {
@@ -179,7 +191,12 @@ function RunPanel({
     return null;
   }
   const finished =
-    run.status === 'done' || run.status === 'completed' || run.status === 'failed';
+    run.status === 'done' ||
+    run.status === 'completed' ||
+    run.status === 'failed' ||
+    run.status === 'cancelled';
+  const cancellable = isBusy(run.status);
+  const cancelError = cancelMutation.error as { response?: { data?: { error?: string } } } | null;
   const results = run.results ?? [];
   const completed = results.length;
   const percent =
@@ -197,6 +214,23 @@ function RunPanel({
         <div className="flex items-center gap-3">
           {!finished && <Spinner className="size-4 text-text-secondary" />}
           <StatusBadge status={run.status} />
+          {cancellable && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={cancelMutation.isLoading || run.status === 'cancelling'}
+              onClick={() => cancelMutation.mutate(run.id)}
+              data-testid="docvalidator-stop-run"
+            >
+              {cancelMutation.isLoading ? (
+                <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Square className="mr-1.5 size-4" aria-hidden="true" />
+              )}
+              {localize('com_docvalidator_stop')}
+            </Button>
+          )}
           {webURL && (
             <a
               className="inline-flex items-center gap-1 text-sm text-text-link hover:underline"
@@ -218,8 +252,24 @@ function RunPanel({
             <MessageSquare className="mr-1.5 size-4" aria-hidden="true" />
             {localize('com_docvalidator_ask_in_chat')}
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onNewRun}
+            data-testid="docvalidator-new-run"
+          >
+            <RotateCcw className="mr-1.5 size-4" aria-hidden="true" />
+            {localize('com_docvalidator_new_run')}
+          </Button>
         </div>
       </div>
+      {cancelError?.response?.data?.error && (
+        <p className="mb-3 inline-flex items-center gap-1.5 text-sm text-status-error">
+          <AlertCircle className="size-4" aria-hidden="true" />
+          {cancelError.response.data.error}
+        </p>
+      )}
       {!finished && (
         <div className="mb-4 flex flex-col gap-1.5" data-testid="docvalidator-progress">
           <div className="flex items-center justify-between text-xs text-text-secondary">
@@ -252,7 +302,34 @@ function RunPanel({
                 return (
                   <tr key={entry.criterion_id}>
                     <td className="px-2 py-3 text-text-primary">
-                      {entry.criterion_title ?? `#${entry.criterion_id}`}
+                      <div>{entry.criterion_title ?? `#${entry.criterion_id}`}</div>
+                      {entry.evidence_quote && (
+                        <div className="mt-1 text-xs italic text-text-secondary">
+                          …{entry.evidence_quote}…
+                        </div>
+                      )}
+                      {bad && entry.recommendation && (
+                        <div className="mt-1 text-xs text-text-secondary">
+                          {localize('com_docvalidator_recommendation')} {entry.recommendation}
+                        </div>
+                      )}
+                      {entry.judge_status && (
+                        <span
+                          className={cn(
+                            'mt-1 inline-block rounded-full border border-border-light px-2 py-0.5 text-[11px]',
+                            entry.judge_status === 'overturn'
+                              ? 'text-status-error'
+                              : 'text-text-muted',
+                          )}
+                          title={entry.judge_comment ?? undefined}
+                        >
+                          {entry.judge_status === 'overturn'
+                            ? localize('com_docvalidator_judge_overturned')
+                            : localize('com_docvalidator_judge', {
+                                status: entry.judge_status,
+                              })}
+                        </span>
+                      )}
                     </td>
                     <td
                       className={cn(
@@ -273,6 +350,112 @@ function RunPanel({
   );
 }
 
+function QaPanel({ runId }: { runId: number }) {
+  const localize = useLocalize();
+  const [qa, setQa] = useAtom(dvQaAtom);
+  const [question, setQuestion] = useState('');
+  const askMutation = useAskDvRunMutation();
+
+  /* A branch belongs to one run; switching runs starts a fresh thread instead of
+     leaking another run's history into the request. */
+  const branch = qa.runId === runId ? qa.messages : [];
+
+  const send = useCallback(() => {
+    const text = question.trim();
+    if (!text || askMutation.isLoading) {
+      return;
+    }
+    const history: DvAskTurn[] = branch;
+    setQa({ runId, messages: [...branch, { role: 'user', content: text }] });
+    setQuestion('');
+    askMutation.mutate({ runId, payload: { question: text, history } }, {
+      onSuccess: (res) => {
+        setQa((prev) => {
+          const base =
+            prev.runId === runId
+              ? prev.messages
+              : [...history, { role: 'user' as const, content: text }];
+          return { runId, messages: [...base, { role: 'assistant', content: res.answer }] };
+        });
+      },
+    });
+  }, [askMutation, branch, question, runId, setQa]);
+
+  const askError = askMutation.error as { response?: { data?: { error?: string } } } | null;
+
+  return (
+    <Panel>
+      <SectionTitle>{localize('com_docvalidator_qa_title')}</SectionTitle>
+      {branch.length === 0 ? (
+        <p className="py-2 text-sm text-text-secondary">{localize('com_docvalidator_qa_empty')}</p>
+      ) : (
+        <ul className="mb-3 flex flex-col gap-2">
+          {branch.map((turn, index) => (
+            <li
+              key={index}
+              className={cn('flex', turn.role === 'user' ? 'justify-end' : 'justify-start')}
+            >
+              <div
+                className={cn(
+                  'max-w-[85%] whitespace-pre-wrap break-words rounded-md px-3 py-2 text-sm',
+                  turn.role === 'user'
+                    ? 'bg-surface-secondary text-text-primary'
+                    : 'text-text-primary',
+                )}
+              >
+                {turn.content}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {askMutation.isLoading && (
+        <p className="mb-2 inline-flex items-center gap-1.5 text-sm text-text-secondary">
+          <Spinner className="size-3.5" />
+          {localize('com_docvalidator_qa_thinking')}
+        </p>
+      )}
+      {askError?.response?.data?.error && (
+        <p className="mb-2 inline-flex items-center gap-1.5 text-sm text-status-error">
+          <AlertCircle className="size-4" aria-hidden="true" />
+          {askError.response.data.error}
+        </p>
+      )}
+      <div className="flex items-end gap-2">
+        <TextareaAutosize
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              send();
+            }
+          }}
+          placeholder={localize('com_docvalidator_qa_placeholder')}
+          aria-label={localize('com_docvalidator_qa_title')}
+          minRows={2}
+          className="min-w-0 flex-1 resize-none rounded-md border border-border-medium bg-surface-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-muted"
+        />
+        <Button
+          type="button"
+          variant="submit"
+          size="sm"
+          disabled={!question.trim() || askMutation.isLoading}
+          onClick={send}
+          data-testid="docvalidator-qa-send"
+        >
+          {askMutation.isLoading ? (
+            <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Send className="mr-1.5 size-4" aria-hidden="true" />
+          )}
+          {localize('com_docvalidator_qa_send')}
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
 export default function DocValidatorView() {
   const localize = useLocalize();
   const { data: startupConfig, isLoading: configLoading } = useGetStartupConfig();
@@ -283,6 +466,7 @@ export default function DocValidatorView() {
   const [roles, setRoles] = useAtom(dvRolesAtom);
   const [profileKey, setProfileKey] = useAtom(dvProfileKeyAtom);
   const [runId, setRunId] = useAtom(dvRunIdAtom);
+  const setQa = useSetAtom(dvQaAtom);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const profilesQuery = useDvProfilesQuery({ enabled });
@@ -429,6 +613,11 @@ export default function DocValidatorView() {
     docIds.length > 0 &&
     !createRunMutation.isLoading &&
     !packageBlocked;
+
+  const handleNewRun = useCallback(() => {
+    setRunId(null);
+    setQa({ runId: null, messages: [] });
+  }, [setQa, setRunId]);
 
   useEffect(() => {
     if (profiles.length === 1 && !profileKey) {
@@ -659,8 +848,11 @@ export default function DocValidatorView() {
               run={runQuery.data}
               webURL={webURL}
               criteriaCount={selectedProfile?.criteria_count}
+              onNewRun={handleNewRun}
             />
           )}
+
+          {runId != null && <QaPanel runId={runId} />}
         </div>
       </main>
     </div>

@@ -2,7 +2,12 @@ import { logger } from '@librechat/data-schemas';
 
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types';
-import type { DocvalidatorPackagePreviewPayload, DocvalidatorRunCreatePayload } from './types';
+import type {
+  DocvalidatorAskPayload,
+  DocvalidatorAskTurn,
+  DocvalidatorPackagePreviewPayload,
+  DocvalidatorRunCreatePayload,
+} from './types';
 import { createDocvalidatorClient, DocvalidatorError } from './client';
 import { resolveDocvalidatorConfig } from './config';
 
@@ -10,6 +15,10 @@ import type { DocvalidatorClient } from './client';
 
 type Failure = { ok: false; status: number; message: string };
 type Opened = { ok: true; client: DocvalidatorClient };
+
+/** Mirrors the service's ask limits, so a bad payload fails here rather than as a 502. */
+const ASK_TEXT_LIMIT = 4000;
+const ASK_HISTORY_LIMIT = 12;
 
 /**
  * A client acting as the requesting user. The identity comes from the session
@@ -182,6 +191,73 @@ export async function getDocvalidatorRunHandler(
     return res.status(400).json({ error: 'Bad run id' });
   }
   const result = await run(req, `run ${runId}`, (client) => client.getRun(runId));
+  if ((result as Failure).ok === false) {
+    return sendFailure(res, result as Failure);
+  }
+  return res.status(200).json(result);
+}
+
+/** `POST /api/docvalidator/validation-runs/:id/cancel` — stop a running validation. */
+export async function cancelDocvalidatorRunHandler(
+  req: ServerRequest & { params: { id?: string } },
+  res: Response,
+): Promise<Response> {
+  const runId = Number(req.params.id);
+  if (!Number.isInteger(runId) || runId <= 0) {
+    return res.status(400).json({ error: 'Bad run id' });
+  }
+  const result = await run(req, 'cancel run', (client) => client.cancelRun(runId));
+  if ((result as Failure).ok === false) {
+    return sendFailure(res, result as Failure);
+  }
+  return res.status(200).json(result);
+}
+
+type AskValidation =
+  | { ok: false; error: string }
+  | { ok: true; payload: DocvalidatorAskPayload };
+
+/**
+ * Normalizes the ask body: a missing `history` is an empty conversation, every
+ * turn must be a known role with a bounded string, and the question itself is
+ * required. Returns the payload ready to forward, or the reason to reject it.
+ */
+function validateAskPayload(body: unknown): AskValidation {
+  const source = body as Partial<DocvalidatorAskPayload> | undefined;
+  const question = source?.question;
+  if (typeof question !== 'string' || question.trim() === '' || question.length > ASK_TEXT_LIMIT) {
+    return { ok: false, error: `question must be a non-empty string of at most ${ASK_TEXT_LIMIT} characters` };
+  }
+  const history = source?.history ?? [];
+  if (!Array.isArray(history) || history.length > ASK_HISTORY_LIMIT) {
+    return { ok: false, error: `history must be an array of at most ${ASK_HISTORY_LIMIT} turns` };
+  }
+  for (const turn of history) {
+    const candidate = turn as Partial<DocvalidatorAskTurn> | undefined;
+    if (candidate?.role !== 'user' && candidate?.role !== 'assistant') {
+      return { ok: false, error: "each history turn must have role 'user' or 'assistant'" };
+    }
+    if (typeof candidate.content !== 'string' || candidate.content.length > ASK_TEXT_LIMIT) {
+      return { ok: false, error: `each history turn content must be a string of at most ${ASK_TEXT_LIMIT} characters` };
+    }
+  }
+  return { ok: true, payload: { question, history } };
+}
+
+/** `POST /api/docvalidator/validation-runs/:id/ask` — a question about the run's package. */
+export async function askDocvalidatorRunHandler(
+  req: ServerRequest & { params: { id?: string }; body?: DocvalidatorAskPayload },
+  res: Response,
+): Promise<Response> {
+  const runId = Number(req.params.id);
+  if (!Number.isInteger(runId) || runId <= 0) {
+    return res.status(400).json({ error: 'Bad run id' });
+  }
+  const validated = validateAskPayload(req.body);
+  if (!validated.ok) {
+    return res.status(400).json({ error: validated.error });
+  }
+  const result = await run(req, 'ask run', (client) => client.askRun(runId, validated.payload));
   if ((result as Failure).ok === false) {
     return sendFailure(res, result as Failure);
   }

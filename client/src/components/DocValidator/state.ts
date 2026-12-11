@@ -10,3 +10,7 @@ export const dvDocIdsAtom = atomWithStorage<number[]>('docvalidator.docIds', [])
 export const dvRolesAtom = atomWithStorage<Record<number, string[]>>('docvalidator.roles.v2', {});
 export const dvProfileKeyAtom = atomWithStorage<string>('docvalidator.profileKey', '');
 export const dvRunIdAtom = atomWithStorage<number | null>('docvalidator.runId', null);
+export const dvQaAtom = atomWithStorage<{
+  runId: number | null;
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+}>('docvalidator.qa.v1', { runId: null, messages: [] });

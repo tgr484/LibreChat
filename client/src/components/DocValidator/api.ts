@@ -1,7 +1,9 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from 'librechat-data-provider';
 import type { UseQueryOptions } from '@tanstack/react-query';
 import type {
+  DvAskAnswer,
+  DvAskPayload,
   DvCriteriaGroup,
   DvDocument,
   DvPackagePreview,
@@ -22,6 +24,8 @@ const dv = {
   criteriaGroup: (id: number) => `/api/docvalidator/criteria-groups/${id}`,
   runs: '/api/docvalidator/validation-runs',
   run: (id: number) => `/api/docvalidator/validation-runs/${id}`,
+  runCancel: (id: number) => `/api/docvalidator/validation-runs/${id}/cancel`,
+  runAsk: (id: number) => `/api/docvalidator/validation-runs/${id}/ask`,
   packagePreview: '/api/docvalidator/validation-runs/package-preview',
 };
 
@@ -34,8 +38,11 @@ export const DvQueryKeys = {
     ['docvalidator', 'package-preview', profileKey, ...[...docIds].sort((a, b) => a - b)],
 };
 
-const isBusy = (status?: string): boolean =>
-  status === 'pending' || status === 'converting' || status === 'running';
+export const isBusy = (status?: string): boolean =>
+  status === 'pending' ||
+  status === 'converting' ||
+  status === 'running' ||
+  status === 'cancelling';
 
 /** Validation profiles for the picker. */
 export function useDvProfilesQuery(config?: UseQueryOptions<DvProfile[]>) {
@@ -100,6 +107,26 @@ export function useDvPackagePreviewQuery(profileKey: string, docIds: number[]) {
 export function useCreateDvRunMutation() {
   return useMutation<DvRun, unknown, DvRunCreatePayload>((payload) =>
     request.post(dv.runs, payload),
+  );
+}
+
+/** Requests cancellation of a live run; the answer is the run in 'cancelling'. */
+export function useCancelDvRunMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<DvRun, unknown, number>(
+    (id) => request.post(dv.runCancel(id), {}) as Promise<DvRun>,
+    {
+      onSuccess: (run, id) => {
+        void queryClient.invalidateQueries(DvQueryKeys.run(id ?? run.id));
+      },
+    },
+  );
+}
+
+/** Asks the model a question about a run, with the current Q&A branch as history. */
+export function useAskDvRunMutation() {
+  return useMutation<DvAskAnswer, unknown, { runId: number; payload: DvAskPayload }>(
+    ({ runId, payload }) => request.post(dv.runAsk(runId), payload) as Promise<DvAskAnswer>,
   );
 }
 
