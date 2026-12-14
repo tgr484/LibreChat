@@ -5,6 +5,7 @@ import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider'
 import type { TModelSpec } from 'librechat-data-provider';
 import type { Endpoint } from '~/common';
 import MarketplaceItem, { marketplaceSearchMatches } from './Marketplace';
+import DocValidatorItem, { docValidatorSearchMatches } from './DocValidatorItem';
 import { useModelSelectorContext } from '../ModelSelectorContext';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
 import { shouldRenderEndpointOption } from '../utils';
@@ -38,6 +39,14 @@ export function SearchResults({ results, localize, searchValue }: SearchResultsP
     return null;
   }
   if (!results.length) {
+    if (docValidatorSearchMatches(searchValue, localize)) {
+      return (
+        <DocValidatorItem
+          label={localize('com_docvalidator_navigation')}
+          className="px-3 py-2"
+        />
+      );
+    }
     return (
       <>
         <div role="alert" aria-live="polite" className="sr-only">
@@ -258,6 +267,12 @@ export function SearchResults({ results, localize, searchValue }: SearchResultsP
           }
         }
       })}
+      {docValidatorSearchMatches(searchValue, localize) && (
+        <DocValidatorItem
+          label={localize('com_docvalidator_navigation')}
+          className="px-3 py-2"
+        />
+      )}
     </>
   );
 }

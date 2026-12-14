@@ -61,8 +61,19 @@ export async function extractFileContext({
   }
 
   let resultText = '';
+  const validationRefs: string[] = [];
 
   for (const file of attachments) {
+    const dochubDocId = (file.metadata as { dochubDocId?: unknown } | null)?.dochubDocId;
+    if (typeof dochubDocId === 'number' && Number.isInteger(dochubDocId) && dochubDocId > 0) {
+      validationRefs.push(
+        `# "${file.filename}" is stored privately in DocHub as dochub_doc_id=${dochubDocId}. ` +
+          `To validate it, call the docvalidator MCP tool import_document with dochub_doc_id=${dochubDocId}, ` +
+          `then pass the returned document_id to start_validation. Do not ask the user for a DocHub id.`,
+      );
+      continue;
+    }
+
     const source = file.source ?? FileSources.local;
     if (source === FileSources.text && file.text) {
       const { text: limitedText, wasTruncated } = await processTextWithTokenLimit({
@@ -83,8 +94,12 @@ export async function extractFileContext({
 
   if (resultText) {
     resultText += '\n```';
-    return resultText;
   }
 
-  return undefined;
+  if (validationRefs.length > 0) {
+    const refs = `Document(s) registered for validation:\n${validationRefs.join('\n\n')}`;
+    return resultText ? `${resultText}\n\n${refs}` : refs;
+  }
+
+  return resultText || undefined;
 }

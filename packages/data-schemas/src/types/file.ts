@@ -73,6 +73,8 @@ export interface IMongoFile extends Omit<Document, 'model'> {
     codeEnvRefs?: CodeEnvRefMap;
     /** Dispatch-order stamp for the current source artifact generation. */
     sourceDispatchedAt?: number;
+    /** DocHub identity of a chat attachment routed to DocValidator. */
+    dochubDocId?: number;
   };
   expiresAt?: Date;
   expiredAt?: Date | null;

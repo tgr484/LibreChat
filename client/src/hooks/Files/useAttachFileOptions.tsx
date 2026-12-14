@@ -23,6 +23,7 @@ import {
 import useAgentToolPermissions from '~/hooks/Agents/useAgentToolPermissions';
 import useAgentCapabilities from '~/hooks/Agents/useAgentCapabilities';
 import useGetAgentsConfig from '~/hooks/Agents/useGetAgentsConfig';
+import useDocValidationUpload from './useDocValidationUpload';
 import { useGetStartupConfig } from '~/data-provider';
 import { ephemeralAgentByConvoId } from '~/store';
 import useLocalize from '~/hooks/useLocalize';
@@ -74,6 +75,11 @@ export default function useAttachFileOptions({
     includeSharePoint && (startupConfig?.sharePointFilePickerEnabled ?? false);
   const showEscapeHatch = startupConfig?.interface?.fileAttachOptions !== false;
 
+  const docValidationEnabled = useDocValidationUpload(
+    conversationId,
+    startupConfig?.docvalidatorChatUploadEnabled,
+  );
+
   const currentProvider = useMemo(
     () => normalizeProvider(provider || endpoint),
     [provider, endpoint],
@@ -97,8 +103,16 @@ export default function useAttachFileOptions({
         provider,
         useResponsesApi,
         contextEnabled: capabilities.contextEnabled,
+        docValidationEnabled,
       }),
-    [endpoint, endpointType, provider, useResponsesApi, capabilities.contextEnabled],
+    [
+      endpoint,
+      endpointType,
+      provider,
+      useResponsesApi,
+      capabilities.contextEnabled,
+      docValidationEnabled,
+    ],
   );
 
   const overrideOptions = useMemo((): AttachFileOption[] => {

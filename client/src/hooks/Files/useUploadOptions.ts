@@ -2,17 +2,18 @@ import { useCallback } from 'react';
 import { useRecoilValue } from 'recoil';
 import {
   Tools,
+  EToolResources,
   Constants,
   mergeFileConfig,
   getEndpointFileConfig,
   defaultAgentCapabilities,
 } from 'librechat-data-provider';
-import type { EToolResources } from 'librechat-data-provider';
+import { areDocValidationFiles, pickUploadOption } from '~/utils/attachFileDefaults';
 import useAgentToolPermissions from '~/hooks/Agents/useAgentToolPermissions';
 import { useGetFileConfig, useGetStartupConfig } from '~/data-provider';
 import useAgentCapabilities from '~/hooks/Agents/useAgentCapabilities';
 import useGetAgentsConfig from '~/hooks/Agents/useGetAgentsConfig';
-import { pickUploadOption } from '~/utils/attachFileDefaults';
+import useDocValidationUpload from './useDocValidationUpload';
 import { ephemeralAgentByConvoId } from '~/store';
 import { getViableUploadOptions } from '~/utils';
 import { useDragDropContext } from '~/Providers';
@@ -54,9 +55,15 @@ export default function useUploadOptions() {
   const uploadsDisabled = endpointFileConfig.disabled === true;
   const endpointSupportedMimeTypes = endpointFileConfig.supportedMimeTypes;
 
+  const { data: startupConfig } = useGetStartupConfig();
+  const docValidationEnabled = useDocValidationUpload(
+    conversationId,
+    startupConfig?.docvalidatorChatUploadEnabled,
+  );
+
   const getOptions = useCallback(
-    (files: File[]): (EToolResources | undefined)[] =>
-      getViableUploadOptions(files, {
+    (files: File[]): (EToolResources | undefined)[] => {
+      const options = getViableUploadOptions(files, {
         provider,
         endpoint,
         endpointType,
@@ -68,8 +75,14 @@ export default function useUploadOptions() {
         codeAllowedByAgent,
         fileConfig,
         endpointSupportedMimeTypes,
-      }),
+      });
+      if (docValidationEnabled && areDocValidationFiles(files)) {
+        options.push(EToolResources.doc_validation);
+      }
+      return options;
+    },
     [
+      docValidationEnabled,
       provider,
       endpoint,
       endpointType,
@@ -84,7 +97,6 @@ export default function useUploadOptions() {
     ],
   );
 
-  const { data: startupConfig } = useGetStartupConfig();
   const askForOption = startupConfig?.interface?.fileAttachOptions !== false;
 
   /** The destination to use without asking, or `null` when the user should choose. */
@@ -99,8 +111,17 @@ export default function useUploadOptions() {
         provider,
         useResponsesApi,
         contextEnabled: capabilities.contextEnabled,
+        docValidationEnabled,
       }),
-    [askForOption, endpoint, endpointType, provider, useResponsesApi, capabilities.contextEnabled],
+    [
+      docValidationEnabled,
+      askForOption,
+      endpoint,
+      endpointType,
+      provider,
+      useResponsesApi,
+      capabilities.contextEnabled,
+    ],
   );
 
   return {

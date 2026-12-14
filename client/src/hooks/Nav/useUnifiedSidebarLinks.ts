@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, MessagesSquare } from 'lucide-react';
+import { BarChart3, FileCheck2, MessagesSquare } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -29,6 +29,7 @@ export default function useUnifiedSidebarLinks() {
     [startupConfig],
   );
   const insightsFeatureEnabled = startupConfig?.insightsEnabled === true;
+  const docvalidatorEnabled = startupConfig?.docvalidatorEnabled === true;
   const isInsightsRoute = location.pathname.startsWith('/insights');
   const { data: insightsAccess, isLoading: isInsightsAccessLoading } = useInsightsAccessQuery(
     user?.id,
@@ -72,31 +73,54 @@ export default function useUnifiedSidebarLinks() {
       Component: ConversationsSection,
     };
 
-    if (
-      !insightsFeatureEnabled ||
-      (!isInsightsRoute && !isInsightsAccessLoading && insightsAccess?.access !== true)
-    ) {
-      return [conversationLink, ...sideNavLinks];
+    const nextLinks = [...sideNavLinks];
+    const insertAfter = (link: NavLink, anchorId: string) => {
+      const idx = nextLinks.findIndex((item) => item.id === anchorId);
+      nextLinks.splice(idx >= 0 ? idx + 1 : nextLinks.length, 0, link);
+    };
+
+    const insightsVisible =
+      insightsFeatureEnabled &&
+      (isInsightsRoute || isInsightsAccessLoading || insightsAccess?.access === true);
+
+    if (insightsVisible) {
+      insertAfter(
+        {
+          title: 'com_insights_navigation',
+          label: '',
+          icon: BarChart3,
+          id: 'insights',
+          disabled: !isInsightsRoute && isInsightsAccessLoading,
+          onClick: () => {
+            if (!location.pathname.startsWith('/insights')) {
+              navigate('/insights');
+            }
+          },
+        },
+        'mcp-builder',
+      );
     }
 
-    const insightsLink: NavLink = {
-      title: 'com_insights_navigation',
-      label: '',
-      icon: BarChart3,
-      id: 'insights',
-      disabled: !isInsightsRoute && isInsightsAccessLoading,
-      onClick: () => {
-        if (!location.pathname.startsWith('/insights')) {
-          navigate('/insights');
-        }
-      },
-    };
-    const mcpIndex = sideNavLinks.findIndex((link) => link.id === 'mcp-builder');
-    const nextLinks = [...sideNavLinks];
-    nextLinks.splice(mcpIndex >= 0 ? mcpIndex + 1 : nextLinks.length, 0, insightsLink);
+    if (docvalidatorEnabled) {
+      insertAfter(
+        {
+          title: 'com_docvalidator_navigation',
+          label: '',
+          icon: FileCheck2,
+          id: 'docvalidator',
+          onClick: () => {
+            if (!location.pathname.startsWith('/docvalidator')) {
+              navigate('/docvalidator');
+            }
+          },
+        },
+        insightsVisible ? 'insights' : 'mcp-builder',
+      );
+    }
 
     return [conversationLink, ...nextLinks];
   }, [
+    docvalidatorEnabled,
     insightsAccess?.access,
     insightsFeatureEnabled,
     isInsightsAccessLoading,

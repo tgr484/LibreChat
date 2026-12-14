@@ -417,6 +417,27 @@ export class MCPConnectionFactory {
       return { tools: null, connection: null, oauthRequired, oauthUrl };
     }
 
+    /**
+     * A server whose operator configured a static `Authorization` header is
+     * credentialed by design: an anonymous listing is meaningless there, and its
+     * 401 poisons the OAuth state machine — the SDK's auth provider turns any 401
+     * into "re-authentication required", the registry caches `requiresOAuth`, and
+     * the server stays "Needs Auth" forever even though the credentialed connect
+     * succeeds. Skip the probe and report such a server as plain-unavailable
+     * rather than OAuth-gated.
+     */
+    const configuredHeaders =
+      (this.serverConfig as { headers?: Record<string, string> }).headers ?? {};
+    const hasStaticAuthorization = Object.entries(configuredHeaders).some(
+      ([name, value]) => name.toLowerCase() === 'authorization' && Boolean(value),
+    );
+    if (hasStaticAuthorization) {
+      logger.debug(
+        `${this.logPrefix} [Discovery] Static Authorization configured; skipping unauthenticated tool listing`,
+      );
+      return { tools: null, connection: null, oauthRequired: false, oauthUrl };
+    }
+
     try {
       const tools = await this.attemptUnauthenticatedToolListing(abortSignal);
       if (tools && tools.length > 0) {

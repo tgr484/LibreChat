@@ -14,6 +14,7 @@ const {
   getEndpointsDropParamsMap,
   resolveDochubAgentsConfig,
   resolveThinkingEndpoints,
+  resolveDocvalidatorConfig,
 } = require('@librechat/api');
 const { EModelEndpoint, defaultSocialLogins } = require('librechat-data-provider');
 const { logger, getTenantId, SystemCapabilities } = require('@librechat/data-schemas');
@@ -327,6 +328,15 @@ router.get('/', async function (req, res) {
     const dochubAgents = resolveDochubAgentsConfig(appConfig);
     if (dochubAgents) {
       payload.dochubAgents = dochubAgents;
+    }
+
+    const docvalidator = resolveDocvalidatorConfig(appConfig?.docvalidator);
+    if (docvalidator && appConfig?.mcpConfig?.docvalidator) {
+      payload.docvalidatorEnabled = true;
+      payload.docvalidatorChatUploadEnabled = docvalidator.dochubMCP != null;
+      if (appConfig.docvalidator.webURL) {
+        payload.docvalidatorWebURL = appConfig.docvalidator.webURL;
+      }
     }
 
     const buildInfo = buildBuildInfoPayload(appConfig?.interfaceConfig);

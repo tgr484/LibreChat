@@ -102,6 +102,9 @@ export const isFileValidForProvider = (
   return type.startsWith('image/') || type === 'application/pdf';
 };
 
+export const areDocValidationFiles = (files: FileLike[]): boolean =>
+  files.length > 0 && files.every((file) => /\.(pdf|docx|xlsx|pptx)$/i.test(file.name));
+
 /**
  * Decides the smart-default `tool_resource` for a batch of files (one decision per batch,
  * matching the existing batch-oriented `handleFiles`/`validateFiles` architecture):
@@ -123,11 +126,21 @@ export const getDefaultToolResource = ({
   provider,
   useResponsesApi,
   contextEnabled,
+  docValidationEnabled = false,
 }: ProviderUploadContext & {
   files: FileLike[];
   contextEnabled: boolean;
+  /** Agent chat with the docvalidator MCP on: documents go to DocHub for validation. */
+  docValidationEnabled?: boolean;
 }): EToolResources | undefined => {
   const currentProvider = normalizeProvider(provider || endpoint);
+
+  /* Validation beats provider/OCR text extraction: the bytes must reach DocHub
+   * intact, and a mixed batch is left to the normal rules because the backend
+   * rejects images in the validation flow. */
+  if (docValidationEnabled && areDocValidationFiles(files)) {
+    return EToolResources.doc_validation;
+  }
 
   if (endpointType === EModelEndpoint.custom && contextEnabled) {
     const allImages = files.every((file) => {
@@ -161,6 +174,7 @@ export const pickUploadOption = ({
 }: ProviderUploadContext & {
   files: FileLike[];
   contextEnabled: boolean;
+  docValidationEnabled?: boolean;
   options: (EToolResources | undefined)[];
   askForOption: boolean;
 }): { option: EToolResources | undefined } | null => {
