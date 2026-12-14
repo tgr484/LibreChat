@@ -1,6 +1,5 @@
 import { logger } from '@librechat/data-schemas';
 import type { TDocvalidatorConfig } from 'librechat-data-provider';
-import type { AppConfig } from '@librechat/data-schemas';
 import type { DocvalidatorRuntimeConfig } from './types';
 
 const warnedMessages = new Set<string>();
@@ -12,11 +11,6 @@ function warnOnce(message: string): undefined {
     logger.warn(`[docvalidator] integration disabled: ${message}`);
   }
   return undefined;
-}
-
-/** Test seam. */
-export function resetDocvalidatorConfigCache(): void {
-  warnedMessages.clear();
 }
 
 /**
@@ -83,12 +77,10 @@ export function resolveDocvalidatorConfig(
     return warnOnce('no serviceToken — set docvalidator.serviceToken or DOCVALIDATOR_SERVICE_TOKEN');
   }
 
-  const webURL = resolveValue(config.webURL, '').replace(/\/+$/, '');
   const dochubMCP = resolveDochubMCP(config);
   return {
     baseURL,
     serviceToken,
-    ...(webURL ? { webURL } : {}),
     ...(dochubMCP ? { dochubMCP } : {}),
     requestTimeoutMs: config.requestTimeoutMs ?? 60000,
   };
@@ -114,9 +106,4 @@ function resolveDochubMCP(
     return undefined;
   }
   return { url: url.replace(/\/+$/, ''), serviceToken };
-}
-
-/** Whether the DocValidator routes should answer at all. */
-export function isDocvalidatorConfigured(appConfig: Pick<AppConfig, 'docvalidator'> | undefined): boolean {
-  return resolveDocvalidatorConfig(appConfig?.docvalidator) != null;
 }

@@ -779,13 +779,11 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
     const uploaded = await uploadToDochubViaMCP({
       runtime: docvalidatorRuntime,
       ldapId,
-      bytes: fs.readFileSync(file.path),
+      bytes: await fs.promises.readFile(file.path),
       filename: file.originalname,
     });
     fileInfoMetadata = {
       dochubDocId: uploaded.document_id,
-      dochubStatus: uploaded.status,
-      dochubCollectionId: uploaded.collection_id,
     };
   } else if (tool_resource === EToolResources.file_search) {
     const isFileSearchEnabled =

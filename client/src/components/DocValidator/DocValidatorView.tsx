@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
 import { useSetRecoilState } from 'recoil';
 import { useAtom, useSetAtom } from 'jotai';
 import { Constants } from 'librechat-data-provider';
+import { Navigate, useNavigate } from 'react-router-dom';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+  Button,
+  Label,
+  Progress,
+  Spinner,
+  TextareaAutosize,
+} from '@librechat/client';
 import {
   AlertCircle,
   CheckCircle2,
@@ -18,18 +29,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-  Button,
-  Label,
-  Progress,
-  Spinner,
-  TextareaAutosize,
-} from '@librechat/client';
 import type { DvAskTurn, DvProfile, DvProfileRole, DvRun } from './types';
+import type { TranslationKeys } from '~/hooks';
 import {
   isBusy,
   useAskDvRunMutation,
@@ -43,13 +44,12 @@ import {
   useUploadDvDocumentMutation,
 } from './api';
 import { dvDocIdsAtom, dvProfileKeyAtom, dvQaAtom, dvRolesAtom, dvRunIdAtom } from './state';
-import { useGetStartupConfig } from '~/data-provider';
-import { useDocumentTitle, useLocalize } from '~/hooks';
-import type { TranslationKeys } from '~/hooks';
-import { mcpValuesAtomFamily } from '~/store';
-import store from '~/store';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
+import { useDocumentTitle, useLocalize } from '~/hooks';
+import { useGetStartupConfig } from '~/data-provider';
+import { mcpValuesAtomFamily } from '~/store';
 import { cn } from '~/utils';
+import store from '~/store';
 
 const ACCEPTED = '.pdf,.docx,.xlsx,.pptx';
 
@@ -95,21 +95,27 @@ function StatusBadge({ status }: { status: string }) {
 
 function DocRow({
   id,
+  status,
+  filename,
   roles,
   selected,
   onToggle,
   onRemove,
 }: {
   id: number;
+  status?: string;
+  filename?: string;
   roles: DvProfileRole[];
   selected: string[];
   onToggle: (id: number, roleKey: string) => void;
   onRemove: (id: number) => void;
 }) {
   const localize = useLocalize();
-  const { data, isLoading, isError, refetch, isFetching } = useDvDocumentQuery(id);
-  const status = data?.conversion_status ?? 'pending';
   const ready = status === 'done';
+  /* Only `page_count` is missing from the package preview: fetch the document
+     once when conversion is done — the preview already polls the status, so a
+     per-row poll would be N+1 requests per tick. */
+  const { data } = useDvDocumentQuery(id, { enabled: id > 0 && ready, refetchInterval: false });
 
   return (
     <div className="flex flex-col gap-2 border-b border-border-light py-3 last:border-b-0">
@@ -117,23 +123,11 @@ function DocRow({
         <FileText className="size-4 flex-shrink-0 text-text-secondary" aria-hidden="true" />
         <div className="min-w-0">
           <div className="truncate text-sm text-text-primary">
-            {data?.original_filename ?? localize('com_docvalidator_loading')}
+            {filename ?? data?.original_filename ?? localize('com_docvalidator_loading')}
           </div>
           <div className="flex items-center gap-2 text-xs text-text-secondary">
-            {isLoading ? (
+            {status == null ? (
               <Spinner className="size-3" />
-            ) : isError ? (
-              <span className="flex items-center gap-2 text-status-error">
-                {localize('com_docvalidator_status_error')}
-                <button
-                  type="button"
-                  onClick={() => void refetch()}
-                  disabled={isFetching}
-                  className="text-text-link hover:underline disabled:opacity-50"
-                >
-                  {localize('com_docvalidator_retry')}
-                </button>
-              </span>
             ) : (
               <StatusBadge status={status} />
             )}
@@ -213,11 +207,7 @@ function RunPanel({
   if (!run) {
     return null;
   }
-  const finished =
-    run.status === 'done' ||
-    run.status === 'completed' ||
-    run.status === 'failed' ||
-    run.status === 'cancelled';
+  const finished = !isBusy(run.status);
   const cancellable = isBusy(run.status);
   const cancelError = cancelMutation.error as { response?: { data?: { error?: string } } } | null;
   const results = run.results ?? [];
@@ -388,7 +378,9 @@ function QaPanel({ runId }: { runId: number }) {
     if (!text || askMutation.isLoading) {
       return;
     }
-    const history: DvAskTurn[] = branch;
+    /* The server rejects more than 12 history turns (ASK_HISTORY_LIMIT); send
+       only the tail, or the thread dies with a 400 from the 13th question on. */
+    const history: DvAskTurn[] = branch.slice(-12);
     setQa({ runId, messages: [...branch, { role: 'user', content: text }] });
     setQuestion('');
     askMutation.mutate({ runId, payload: { question: text, history } }, {
@@ -498,6 +490,10 @@ export default function DocValidatorView() {
   const runQuery = useDvRunQuery(runId ?? 0, { enabled: runId != null });
   const previewQuery = useDvPackagePreviewQuery(profileKey, docIds);
   const preview = previewQuery.data;
+  const previewDocsById = useMemo(
+    () => new Map((preview?.documents ?? []).map((doc) => [doc.document_id, doc])),
+    [preview],
+  );
 
   useDocumentTitle(`${localize('com_docvalidator_title')} | LibreChat`);
 
@@ -509,21 +505,38 @@ export default function DocValidatorView() {
   const criteriaQuery = useDvCriteriaGroupQuery(selectedProfile?.group_id);
   const criteria = criteriaQuery.data?.criteria ?? [];
 
+  const [uploading, setUploading] = useState(false);
+  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+
   const handleFiles = useCallback(
-    (files: FileList | null) => {
+    async (files: FileList | null) => {
       if (!files || files.length === 0) {
         return;
       }
-      Array.from(files).forEach((file) => {
-        uploadMutation.mutate(file, {
-          onSuccess: (doc) => setDocIds((prev) => (prev.includes(doc.id) ? prev : [...prev, doc.id])),
-        });
+      setUploading(true);
+      setUploadErrors([]);
+      const list = Array.from(files);
+      /* One shared useMutation only reflects the LAST call's error, so track
+         per-file outcomes here: a partial failure must not look like success. */
+      const results = await Promise.allSettled(list.map((file) => uploadMutation.mutateAsync(file)));
+      const failures: string[] = [];
+      results.forEach((result, index) => {
+        if (result.status === 'fulfilled') {
+          const doc = result.value;
+          setDocIds((prev) => (prev.includes(doc.id) ? prev : [...prev, doc.id]));
+          return;
+        }
+        const message = (result.reason as { response?: { data?: { error?: string } } })?.response
+          ?.data?.error;
+        failures.push(message ? `${list[index].name}: ${message}` : list[index].name);
       });
+      setUploadErrors(failures);
+      setUploading(false);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
     },
-    [uploadMutation],
+    [setDocIds, uploadMutation],
   );
 
   /* One document per role (the service enforces it): selecting a role that
@@ -537,9 +550,12 @@ export default function DocValidatorView() {
         }
         const next: Record<number, string[]> = {};
         for (const [docId, keys] of Object.entries(prev)) {
-          next[Number(docId)] =
-            Number(docId) === id ? [...keys, roleKey] : keys.filter((key) => key !== roleKey);
+          next[Number(docId)] = keys.filter((key) => key !== roleKey);
         }
+        /* The target may have no entry yet (preview still loading or failed):
+           create it, or the role lands on zero documents after being stripped
+           from its previous holder. */
+        next[id] = [...(next[id] ?? []), roleKey];
         return next;
       });
     },
@@ -669,7 +685,6 @@ export default function DocValidatorView() {
     );
   }, [createRunMutation, docIds, profileKey, roles, setRunId]);
 
-  const uploadError = uploadMutation.error as { response?: { data?: { error?: string } } } | null;
   const runError = createRunMutation.error as { response?: { data?: { error?: string } } } | null;
   const canStart =
     !!profileKey &&
@@ -717,17 +732,17 @@ export default function DocValidatorView() {
               accept={ACCEPTED}
               multiple
               className="hidden"
-              onChange={(event) => handleFiles(event.target.files)}
+              onChange={(event) => void handleFiles(event.target.files)}
             />
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={uploadMutation.isLoading}
+                disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
               >
-                {uploadMutation.isLoading ? (
+                {uploading ? (
                   <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
                 ) : (
                   <Upload className="mr-1.5 size-4" aria-hidden="true" />
@@ -742,10 +757,27 @@ export default function DocValidatorView() {
               )}
               <span className="text-xs text-text-muted">{localize('com_docvalidator_upload_hint')}</span>
             </div>
-            {uploadError?.response?.data?.error && (
+            {uploadErrors.length > 0 && (
+              <div className="mt-2 flex flex-col gap-1 text-sm text-status-error">
+                {uploadErrors.map((message) => (
+                  <span key={message} className="inline-flex items-center gap-1.5">
+                    <AlertCircle className="size-4 flex-shrink-0" aria-hidden="true" />
+                    {message}
+                  </span>
+                ))}
+              </div>
+            )}
+            {previewQuery.isError && (
               <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
                 <AlertCircle className="size-4" aria-hidden="true" />
-                {uploadError.response.data.error}
+                {localize('com_docvalidator_status_error')}
+                <button
+                  type="button"
+                  onClick={() => void previewQuery.refetch()}
+                  className="text-text-link hover:underline"
+                >
+                  {localize('com_docvalidator_retry')}
+                </button>
               </p>
             )}
             <div className="mt-3">
@@ -754,16 +786,21 @@ export default function DocValidatorView() {
                   {localize('com_docvalidator_no_documents')}
                 </p>
               ) : (
-                docIds.map((id) => (
-                  <DocRow
-                    key={id}
-                    id={id}
-                    roles={selectedProfile?.roles ?? []}
-                    selected={roles[id] ?? []}
-                    onToggle={handleToggleRole}
-                    onRemove={handleRemoveDoc}
-                  />
-                ))
+                docIds.map((id) => {
+                  const previewDoc = previewDocsById.get(id);
+                  return (
+                    <DocRow
+                      key={id}
+                      id={id}
+                      status={previewDoc?.conversion_status}
+                      filename={previewDoc?.filename}
+                      roles={selectedProfile?.roles ?? []}
+                      selected={roles[id] ?? []}
+                      onToggle={handleToggleRole}
+                      onRemove={handleRemoveDoc}
+                    />
+                  );
+                })
               )}
             </div>
           </Panel>

@@ -75,8 +75,6 @@ export interface IMongoFile extends Omit<Document, 'model'> {
     sourceDispatchedAt?: number;
     /** DocHub identity of a chat attachment routed to DocValidator. */
     dochubDocId?: number;
-    dochubStatus?: string;
-    dochubCollectionId?: number;
   };
   expiresAt?: Date;
   expiredAt?: Date | null;

@@ -141,14 +141,6 @@ const file: Schema<IMongoFile> = new Schema(
         type: Number,
         default: undefined,
       },
-      dochubStatus: {
-        type: String,
-        default: undefined,
-      },
-      dochubCollectionId: {
-        type: Number,
-        default: undefined,
-      },
     },
     expiresAt: {
       /* Short-lived upload TTL managed by MongoDB. This is separate from

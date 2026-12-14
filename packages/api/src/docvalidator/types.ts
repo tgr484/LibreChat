@@ -8,8 +8,6 @@ export interface DocvalidatorRuntimeConfig {
   baseURL: string;
   /** Service Bearer for `Authorization`; the user rides in `X-LibreChat-User`. */
   serviceToken: string;
-  /** Public web UI for run links, when configured. */
-  webURL?: string;
   /** DocHub MCP (`/agents`) — private per-user chat uploads. */
   dochubMCP?: { url: string; serviceToken: string };
   requestTimeoutMs: number;
@@ -79,7 +77,15 @@ export interface DocvalidatorRunDocument {
 export interface DocvalidatorRunResult {
   criterion_id: number;
   criterion_title?: string;
+  criterion_description?: string | null;
+  doc_role?: string | null;
+  page_reference?: string | null;
   status: string;
+  evidence_quote?: string | null;
+  defect_quote?: string | null;
+  recommendation?: string | null;
+  judge_status?: string | null;
+  judge_comment?: string | null;
 }
 
 export interface DocvalidatorRun {

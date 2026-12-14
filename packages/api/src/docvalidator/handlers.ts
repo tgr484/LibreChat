@@ -1,20 +1,20 @@
 import { logger } from '@librechat/data-schemas';
-
 import type { Response } from 'express';
-import type { ServerRequest } from '~/types';
 import type {
   DocvalidatorAskPayload,
   DocvalidatorAskTurn,
   DocvalidatorPackagePreviewPayload,
   DocvalidatorRunCreatePayload,
 } from './types';
+import type { DocvalidatorResourceKind } from './ownership';
+import type { DocvalidatorClient } from './client';
+import type { ServerRequest } from '~/types';
+import { claimDocvalidatorResources, ownsDocvalidatorResources } from './ownership';
 import { createDocvalidatorClient, DocvalidatorError } from './client';
 import { resolveDocvalidatorConfig } from './config';
 
-import type { DocvalidatorClient } from './client';
-
 type Failure = { ok: false; status: number; message: string };
-type Opened = { ok: true; client: DocvalidatorClient };
+type Opened = { ok: true; client: DocvalidatorClient; ldapId: string };
 
 /** Mirrors the service's ask limits, so a bad payload fails here rather than as a 502. */
 const ASK_TEXT_LIMIT = 4000;
@@ -23,17 +23,53 @@ const ASK_HISTORY_LIMIT = 12;
 /**
  * A client acting as the requesting user. The identity comes from the session
  * only, so a model can never validate documents belonging to someone else.
+ * The same normalization as the DocHub upload path (`trim().toLowerCase()`)
+ * keeps one principal across both services.
  */
 function openDocvalidator(req: ServerRequest): Opened | Failure {
   const config = resolveDocvalidatorConfig(req.config?.docvalidator);
   if (!config) {
     return { ok: false, status: 503, message: 'DocValidator integration is not configured' };
   }
-  const ldapId = typeof req.user?.ldapId === 'string' ? req.user.ldapId.trim() : '';
+  const ldapId = typeof req.user?.ldapId === 'string' ? req.user.ldapId.trim().toLowerCase() : '';
   if (!ldapId) {
     return { ok: false, status: 403, message: 'DocValidator is available only to users signed in with LDAP' };
   }
-  return { ok: true, client: createDocvalidatorClient({ config, ldapId }) };
+  return { ok: true, client: createDocvalidatorClient({ config, ldapId }), ldapId };
+}
+
+/**
+ * The proxy runs under a shared service Bearer, so it must not forward ids the
+ * local ownership ledger does not tie to this user. Ledger errors fail closed.
+ */
+async function assertOwned(
+  ldapId: string,
+  kind: DocvalidatorResourceKind,
+  ids: number[],
+): Promise<Failure | undefined> {
+  try {
+    if (await ownsDocvalidatorResources(ldapId, kind, ids)) {
+      return undefined;
+    }
+  } catch (error) {
+    logger.error(`[docvalidator] ownership ledger unavailable for ${kind} access`, error);
+    return { ok: false, status: 503, message: 'DocValidator ownership store is unavailable' };
+  }
+  return { ok: false, status: 404, message: 'Not found' };
+}
+
+async function claim(
+  ldapId: string,
+  kind: DocvalidatorResourceKind,
+  ids: number[],
+): Promise<Failure | undefined> {
+  try {
+    await claimDocvalidatorResources(ldapId, kind, ids);
+    return undefined;
+  } catch (error) {
+    logger.error(`[docvalidator] could not claim ${kind} ownership`, error);
+    return { ok: false, status: 502, message: 'DocValidator ownership store is unavailable' };
+  }
 }
 
 /**
@@ -98,17 +134,27 @@ export async function uploadDocvalidatorDocumentHandler(
   if (!file?.buffer?.length) {
     return res.status(400).json({ error: 'No file was uploaded' });
   }
-  const result = await run(req, 'upload', (client) =>
-    client.uploadDocument({
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
+  }
+  try {
+    const result = await opened.client.uploadDocument({
       bytes: file.buffer,
       filename: file.originalname,
       mimetype: file.mimetype,
-    }),
-  );
-  if ((result as Failure).ok === false) {
-    return sendFailure(res, result as Failure);
+    });
+    const documentId = (result as { id?: number }).id;
+    if (typeof documentId === 'number') {
+      const claimed = await claim(opened.ldapId, 'document', [documentId]);
+      if (claimed) {
+        return sendFailure(res, claimed);
+      }
+    }
+    return res.status(201).json(result);
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'upload'));
   }
-  return res.status(201).json(result);
 }
 
 /** `GET /api/docvalidator/documents/:id` — conversion status for the view. */
@@ -120,11 +166,19 @@ export async function getDocvalidatorDocumentHandler(
   if (!Number.isInteger(documentId) || documentId <= 0) {
     return res.status(400).json({ error: 'Bad document id' });
   }
-  const result = await run(req, `document ${documentId}`, (client) => client.getDocument(documentId));
-  if ((result as Failure).ok === false) {
-    return sendFailure(res, result as Failure);
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
   }
-  return res.status(200).json(result);
+  const denied = await assertOwned(opened.ldapId, 'document', [documentId]);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    return res.status(200).json(await opened.client.getDocument(documentId));
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, `document ${documentId}`));
+  }
 }
 
 /** `GET /api/docvalidator/criteria-groups/:id` — the criteria of a profile's group. */
@@ -152,11 +206,31 @@ export async function createDocvalidatorRunHandler(
   if (!payload?.profile_key || !Array.isArray(payload.documents) || payload.documents.length === 0) {
     return res.status(400).json({ error: 'profile_key and a non-empty documents array are required' });
   }
-  const result = await run(req, 'create run', (client) => client.createRun(payload));
-  if ((result as Failure).ok === false) {
-    return sendFailure(res, result as Failure);
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
   }
-  return res.status(201).json(result);
+  const denied = await assertOwned(
+    opened.ldapId,
+    'document',
+    payload.documents.map((doc) => doc.document_id),
+  );
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    const result = await opened.client.createRun(payload);
+    const runId = (result as { id?: number }).id;
+    if (typeof runId === 'number') {
+      const claimed = await claim(opened.ldapId, 'run', [runId]);
+      if (claimed) {
+        return sendFailure(res, claimed);
+      }
+    }
+    return res.status(201).json(result);
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'create run'));
+  }
 }
 
 /** `POST /api/docvalidator/validation-runs/package-preview` — auto roles and coverage. */
@@ -174,11 +248,19 @@ export async function previewDocvalidatorPackageHandler(
       .status(400)
       .json({ error: 'profile_key and a non-empty document_ids array of positive integers are required' });
   }
-  const result = await run(req, 'package preview', (client) => client.packagePreview(payload));
-  if ((result as Failure).ok === false) {
-    return sendFailure(res, result as Failure);
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
   }
-  return res.status(200).json(result);
+  const denied = await assertOwned(opened.ldapId, 'document', payload.document_ids);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    return res.status(200).json(await opened.client.packagePreview(payload));
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'package preview'));
+  }
 }
 
 /** `GET /api/docvalidator/validation-runs/:id` — polling the run result. */
@@ -190,11 +272,19 @@ export async function getDocvalidatorRunHandler(
   if (!Number.isInteger(runId) || runId <= 0) {
     return res.status(400).json({ error: 'Bad run id' });
   }
-  const result = await run(req, `run ${runId}`, (client) => client.getRun(runId));
-  if ((result as Failure).ok === false) {
-    return sendFailure(res, result as Failure);
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
   }
-  return res.status(200).json(result);
+  const denied = await assertOwned(opened.ldapId, 'run', [runId]);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    return res.status(200).json(await opened.client.getRun(runId));
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, `run ${runId}`));
+  }
 }
 
 /** `POST /api/docvalidator/validation-runs/:id/cancel` — stop a running validation. */
@@ -206,11 +296,19 @@ export async function cancelDocvalidatorRunHandler(
   if (!Number.isInteger(runId) || runId <= 0) {
     return res.status(400).json({ error: 'Bad run id' });
   }
-  const result = await run(req, 'cancel run', (client) => client.cancelRun(runId));
-  if ((result as Failure).ok === false) {
-    return sendFailure(res, result as Failure);
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
   }
-  return res.status(200).json(result);
+  const denied = await assertOwned(opened.ldapId, 'run', [runId]);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    return res.status(200).json(await opened.client.cancelRun(runId));
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'cancel run'));
+  }
 }
 
 type AskValidation =
@@ -257,9 +355,17 @@ export async function askDocvalidatorRunHandler(
   if (!validated.ok) {
     return res.status(400).json({ error: validated.error });
   }
-  const result = await run(req, 'ask run', (client) => client.askRun(runId, validated.payload));
-  if ((result as Failure).ok === false) {
-    return sendFailure(res, result as Failure);
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
   }
-  return res.status(200).json(result);
+  const denied = await assertOwned(opened.ldapId, 'run', [runId]);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    return res.status(200).json(await opened.client.askRun(runId, validated.payload));
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'ask run'));
+  }
 }

@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from 'librechat-data-provider';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryOptions } from '@tanstack/react-query';
 import type {
   DvAskAnswer,
@@ -57,6 +57,17 @@ const retryOnTransient = (failureCount: number, error: unknown): boolean => {
   return failureCount < 2;
 };
 
+/**
+ * react-query v4 passes `(data, error)` to `refetchInterval`. A row stuck on a
+ * transient failure must heal itself, not wait for a reload — but a permanent
+ * 4xx (gone, forbidden) must stop polling, or a stale persisted id hammers the
+ * proxy forever.
+ */
+const errorPollMs = (error: unknown): number | false => {
+  const status = (error as { response?: { status?: number } })?.response?.status;
+  return status != null && status >= 400 && status < 500 ? false : 5000;
+};
+
 /** Validation profiles for the picker. */
 export function useDvProfilesQuery(config?: UseQueryOptions<DvProfile[]>) {
   return useQuery<DvProfile[]>(
@@ -92,9 +103,8 @@ export function useDvDocumentQuery(id: number, config?: UseQueryOptions<DvDocume
     {
       enabled: id > 0,
       retry: retryOnTransient,
-      // A row stuck on a transient failure must heal itself, not wait for a reload.
-      refetchInterval: (data?: DvDocument, query?: { state: { status: string } }) =>
-        query?.state.status === 'error' ? 5000 : isBusy(data?.conversion_status) ? 4000 : false,
+      refetchInterval: (data?: DvDocument, error?: unknown) =>
+        error ? errorPollMs(error) : isBusy(data?.conversion_status) ? 4000 : false,
       ...config,
     },
   );
@@ -112,9 +122,9 @@ export function useDvPackagePreviewQuery(profileKey: string, docIds: number[]) {
     {
       enabled: !!profileKey && docIds.length > 0,
       retry: retryOnTransient,
-      refetchInterval: (data?: DvPackagePreview, query?: { state: { status: string } }) =>
-        query?.state.status === 'error'
-          ? 5000
+      refetchInterval: (data?: DvPackagePreview, error?: unknown) =>
+        error
+          ? errorPollMs(error)
           : (data?.documents ?? []).some((doc) => isBusy(doc.conversion_status))
             ? 4000
             : false,
@@ -154,8 +164,8 @@ export function useDvRunQuery(id: number, config?: UseQueryOptions<DvRun>) {
   return useQuery<DvRun>(DvQueryKeys.run(id), () => request.get<DvRun>(dv.run(id)), {
     enabled: id > 0,
     retry: retryOnTransient,
-    refetchInterval: (data?: DvRun, query?: { state: { status: string } }) =>
-      query?.state.status === 'error' ? 5000 : isBusy(data?.status) ? 5000 : false,
+    refetchInterval: (data?: DvRun, error?: unknown) =>
+      error ? errorPollMs(error) : isBusy(data?.status) ? 5000 : false,
     ...config,
   });
 }

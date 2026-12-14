@@ -35,6 +35,10 @@ interface RpcResponse {
  * The endpoint is a hand-rolled stateless MCP server: plain JSON-RPC POSTs, no
  * session id unless one is handed back.
  */
+/** DocHub's own save limit; base64 inflates bytes by ~4/3, hence the JSON body cap. */
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_JSON_BODY_BYTES = 80 * 1024 * 1024;
+
 export async function uploadToDochubViaMCP({
   runtime,
   ldapId,
@@ -49,14 +53,19 @@ export async function uploadToDochubViaMCP({
       'DocHub MCP upload is not configured — set docvalidator.dochubMCPURL/dochubServiceToken',
     );
   }
+  if (bytes.length > MAX_UPLOAD_BYTES) {
+    throw new DocvalidatorError(
+      `File is larger than the ${Math.floor(MAX_UPLOAD_BYTES / (1024 * 1024))} MB DocHub limit`,
+    );
+  }
 
   const client =
     http ??
     axios.create({
       baseURL: dochub.url,
       timeout: runtime.requestTimeoutMs,
-      maxBodyLength: Infinity,
-      maxContentLength: Infinity,
+      maxBodyLength: MAX_JSON_BODY_BYTES,
+      maxContentLength: MAX_JSON_BODY_BYTES,
       validateStatus: () => true,
       headers: {
         Authorization: `Bearer ${dochub.serviceToken}`,
