@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSetRecoilState } from 'recoil';
-import { useAtom, useSetAtom } from 'jotai';
 import { Constants } from 'librechat-data-provider';
 import { Navigate, useNavigate } from 'react-router-dom';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
   Accordion,
   AccordionContent,
@@ -43,11 +43,11 @@ import {
   useDvRunQuery,
   useUploadDvDocumentMutation,
 } from './api';
-import { dvDocIdsAtom, dvProfileKeyAtom, dvQaAtom, dvRolesAtom, dvRunIdAtom } from './state';
+import { useAuthContext, useDocumentTitle, useLocalize } from '~/hooks';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
-import { useDocumentTitle, useLocalize } from '~/hooks';
 import { useGetStartupConfig } from '~/data-provider';
 import { mcpValuesAtomFamily } from '~/store';
+import { dvStateFamily } from './state';
 import { cn } from '~/utils';
 import store from '~/store';
 
@@ -70,7 +70,10 @@ const STATUS_KEYS: Record<string, TranslationKeys> = {
 function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <section
-      className={cn('min-w-0 rounded-lg border border-border-light bg-surface-primary p-5', className)}
+      className={cn(
+        'min-w-0 rounded-lg border border-border-light bg-surface-primary p-5',
+        className,
+      )}
     >
       {children}
     </section>
@@ -84,12 +87,12 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 function StatusBadge({ status }: { status: string }) {
   const localize = useLocalize();
   const label = localize(STATUS_KEYS[status] ?? 'com_docvalidator_status_pending');
-  const tone =
-    status === 'done' || status === 'completed'
-      ? 'text-status-success'
-      : status === 'error' || status === 'failed'
-        ? 'text-status-error'
-        : 'text-text-secondary';
+  let tone = 'text-text-secondary';
+  if (status === 'done' || status === 'completed') {
+    tone = 'text-status-success';
+  } else if (status === 'error' || status === 'failed') {
+    tone = 'text-status-error';
+  }
   return <span className={cn('inline-flex items-center gap-1 text-sm', tone)}>{label}</span>;
 }
 
@@ -126,11 +129,7 @@ function DocRow({
             {filename ?? data?.original_filename ?? localize('com_docvalidator_loading')}
           </div>
           <div className="flex items-center gap-2 text-xs text-text-secondary">
-            {status == null ? (
-              <Spinner className="size-3" />
-            ) : (
-              <StatusBadge status={status} />
-            )}
+            {status == null ? <Spinner className="size-3" /> : <StatusBadge status={status} />}
             {ready && data?.page_count != null && (
               <span>
                 {data.page_count} {localize('com_docvalidator_pages')}
@@ -215,9 +214,7 @@ function RunPanel({
   const percent =
     criteriaCount && criteriaCount > 0
       ? Math.min(100, Math.round((completed / criteriaCount) * 100))
-      : finished
-        ? 100
-        : 0;
+      : 0;
   return (
     <Panel>
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -246,7 +243,7 @@ function RunPanel({
           )}
           {webURL && (
             <a
-              className="inline-flex items-center gap-1 text-sm text-text-link hover:underline"
+              className="text-text-link inline-flex items-center gap-1 text-sm hover:underline"
               href={`${webURL}/runs/${run.id}`}
               target="_blank"
               rel="noreferrer"
@@ -270,6 +267,7 @@ function RunPanel({
             variant="outline"
             size="sm"
             onClick={onNewRun}
+            disabled={!finished}
             data-testid="docvalidator-new-run"
           >
             <RotateCcw className="mr-1.5 size-4" aria-hidden="true" />
@@ -305,13 +303,15 @@ function RunPanel({
             <thead className="border-b border-border-medium text-xs text-text-secondary">
               <tr>
                 <th className="px-2 py-2 font-medium">{localize('com_docvalidator_criterion')}</th>
-                <th className="w-40 px-2 py-2 font-medium">{localize('com_docvalidator_result')}</th>
+                <th className="w-40 px-2 py-2 font-medium">
+                  {localize('com_docvalidator_result')}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-light">
               {results.map((entry) => {
                 const bad = /fail|error|reject|несоотв|наруш/i.test(entry.status);
-                const ok = /pass|ok|соотв|принят/i.test(entry.status);
+                const ok = !bad && /pass|ok|соотв|принят/i.test(entry.status);
                 return (
                   <tr key={entry.criterion_id}>
                     <td className="px-2 py-3 text-text-primary">
@@ -347,7 +347,9 @@ function RunPanel({
                     <td
                       className={cn(
                         'px-2 py-3',
-                        bad ? 'text-status-error' : ok ? 'text-status-success' : 'text-text-secondary',
+                        bad && 'text-status-error',
+                        ok && 'text-status-success',
+                        !bad && !ok && 'text-text-secondary',
                       )}
                     >
                       {entry.status}
@@ -363,15 +365,16 @@ function RunPanel({
   );
 }
 
-function QaPanel({ runId }: { runId: number }) {
+function QaPanel({ runId, userId }: { runId: number; userId: string }) {
   const localize = useLocalize();
-  const [qa, setQa] = useAtom(dvQaAtom);
+  const state = useAtomValue(dvStateFamily(userId));
+  const [qa, setQa] = useAtom(state.qa);
   const [question, setQuestion] = useState('');
   const askMutation = useAskDvRunMutation();
 
   /* A branch belongs to one run; switching runs starts a fresh thread instead of
      leaking another run's history into the request. */
-  const branch = qa.runId === runId ? qa.messages : [];
+  const branch = useMemo(() => (qa.runId === runId ? qa.messages : []), [qa, runId]);
 
   const send = useCallback(() => {
     const text = question.trim();
@@ -380,20 +383,27 @@ function QaPanel({ runId }: { runId: number }) {
     }
     /* The server rejects more than 12 history turns (ASK_HISTORY_LIMIT); send
        only the tail, or the thread dies with a 400 from the 13th question on. */
-    const history: DvAskTurn[] = branch.slice(-12);
+    const history: DvAskTurn[] = branch
+      .slice(-12)
+      .map(({ role, content }) => ({ role, content: content.slice(0, 4000) }));
     setQa({ runId, messages: [...branch, { role: 'user', content: text }] });
     setQuestion('');
-    askMutation.mutate({ runId, payload: { question: text, history } }, {
-      onSuccess: (res) => {
-        setQa((prev) => {
-          const base =
-            prev.runId === runId
-              ? prev.messages
-              : [...history, { role: 'user' as const, content: text }];
-          return { runId, messages: [...base, { role: 'assistant', content: res.answer }] };
-        });
+    askMutation.mutate(
+      { runId, payload: { question: text, history } },
+      {
+        onSuccess: (res) => {
+          setQa((prev) => {
+            if (prev.runId !== runId) {
+              return prev;
+            }
+            return {
+              runId,
+              messages: [...prev.messages, { role: 'assistant', content: res.answer }],
+            };
+          });
+        },
       },
-    });
+    );
   }, [askMutation, branch, question, runId, setQa]);
 
   const askError = askMutation.error as { response?: { data?: { error?: string } } } | null;
@@ -439,9 +449,10 @@ function QaPanel({ runId }: { runId: number }) {
       <div className="flex items-end gap-2">
         <TextareaAutosize
           value={question}
+          maxLength={4000}
           onChange={(event) => setQuestion(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               send();
             }
@@ -472,22 +483,28 @@ function QaPanel({ runId }: { runId: number }) {
 }
 
 export default function DocValidatorView() {
+  const { user } = useAuthContext();
+  return user?.id ? <DocValidatorWorkspace key={user.id} userId={user.id} /> : null;
+}
+
+function DocValidatorWorkspace({ userId }: { userId: string }) {
   const localize = useLocalize();
   const { data: startupConfig, isLoading: configLoading } = useGetStartupConfig();
   const enabled = startupConfig?.docvalidatorEnabled === true;
   const webURL = startupConfig?.docvalidatorWebURL;
 
-  const [docIds, setDocIds] = useAtom(dvDocIdsAtom);
-  const [roles, setRoles] = useAtom(dvRolesAtom);
-  const [profileKey, setProfileKey] = useAtom(dvProfileKeyAtom);
-  const [runId, setRunId] = useAtom(dvRunIdAtom);
-  const setQa = useSetAtom(dvQaAtom);
+  const state = useAtomValue(dvStateFamily(userId));
+  const [docIds, setDocIds] = useAtom(state.docIds);
+  const [roles, setRoles] = useAtom(state.roles);
+  const [profileKey, setProfileKey] = useAtom(state.profileKey);
+  const [runId, setRunId] = useAtom(state.runId);
+  const setQa = useSetAtom(state.qa);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const profilesQuery = useDvProfilesQuery({ enabled });
   const uploadMutation = useUploadDvDocumentMutation();
   const createRunMutation = useCreateDvRunMutation();
-  const runQuery = useDvRunQuery(runId ?? 0, { enabled: runId != null });
+  const runQuery = useDvRunQuery(runId ?? 0, { enabled: enabled && runId != null });
   const previewQuery = useDvPackagePreviewQuery(profileKey, docIds);
   const preview = previewQuery.data;
   const previewDocsById = useMemo(
@@ -497,7 +514,7 @@ export default function DocValidatorView() {
 
   useDocumentTitle(`${localize('com_docvalidator_title')} | LibreChat`);
 
-  const profiles = profilesQuery.data ?? [];
+  const profiles = useMemo(() => profilesQuery.data ?? [], [profilesQuery.data]);
   const selectedProfile = useMemo<DvProfile | undefined>(
     () => profiles.find((profile) => profile.key === profileKey),
     [profileKey, profiles],
@@ -518,7 +535,9 @@ export default function DocValidatorView() {
       const list = Array.from(files);
       /* One shared useMutation only reflects the LAST call's error, so track
          per-file outcomes here: a partial failure must not look like success. */
-      const results = await Promise.allSettled(list.map((file) => uploadMutation.mutateAsync(file)));
+      const results = await Promise.allSettled(
+        list.map((file) => uploadMutation.mutateAsync(file)),
+      );
       const failures: string[] = [];
       results.forEach((result, index) => {
         if (result.status === 'fulfilled') {
@@ -664,8 +683,15 @@ export default function DocValidatorView() {
 
   const packageBlocked = !allDocumentsDone || missingRoles.length > 0;
 
+  const canStart =
+    !!selectedProfile &&
+    runId == null &&
+    docIds.length > 0 &&
+    !createRunMutation.isLoading &&
+    !packageBlocked;
+
   const startValidation = useCallback(() => {
-    if (!profileKey || docIds.length === 0) {
+    if (!canStart) {
       return;
     }
     const documents: Array<{ document_id: number; role_key: string | null }> = [];
@@ -683,14 +709,9 @@ export default function DocValidatorView() {
       { profile_key: profileKey, documents },
       { onSuccess: (run) => setRunId(run.id) },
     );
-  }, [createRunMutation, docIds, profileKey, roles, setRunId]);
+  }, [canStart, createRunMutation, docIds, profileKey, roles, setRunId]);
 
   const runError = createRunMutation.error as { response?: { data?: { error?: string } } } | null;
-  const canStart =
-    !!profileKey &&
-    docIds.length > 0 &&
-    !createRunMutation.isLoading &&
-    !packageBlocked;
 
   const handleNewRun = useCallback(() => {
     setRunId(null);
@@ -701,7 +722,7 @@ export default function DocValidatorView() {
     if (profiles.length === 1 && !profileKey) {
       setProfileKey(profiles[0].key);
     }
-  }, [profileKey, profiles]);
+  }, [profileKey, profiles, setProfileKey]);
 
   if (configLoading) {
     return (
@@ -750,12 +771,20 @@ export default function DocValidatorView() {
                 {localize('com_docvalidator_upload')}
               </Button>
               {docIds.length > 0 && (
-                <Button type="button" variant="ghost" size="sm" onClick={handleClearDocs}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleClearDocs}
+                  disabled={uploading}
+                >
                   <Trash2 className="mr-1.5 size-4" aria-hidden="true" />
                   {localize('com_docvalidator_clear_docs')}
                 </Button>
               )}
-              <span className="text-xs text-text-muted">{localize('com_docvalidator_upload_hint')}</span>
+              <span className="text-xs text-text-muted">
+                {localize('com_docvalidator_upload_hint')}
+              </span>
             </div>
             {uploadErrors.length > 0 && (
               <div className="mt-2 flex flex-col gap-1 text-sm text-status-error">
@@ -856,7 +885,10 @@ export default function DocValidatorView() {
                   id="dv-profile"
                   className="h-9 w-full rounded-md border border-border-medium bg-surface-primary px-2 text-sm text-text-primary"
                   value={profileKey}
-                  onChange={(event) => setProfileKey(event.target.value)}
+                  onChange={(event) => {
+                    setRoles({});
+                    setProfileKey(event.target.value);
+                  }}
                 >
                   <option value="">{localize('com_docvalidator_profile_placeholder')}</option>
                   {profiles.map((profile) => (
@@ -894,7 +926,9 @@ export default function DocValidatorView() {
                 {localize('com_docvalidator_start_blocked_incomplete')}
               </p>
             )}
-            <p className="mt-2 text-xs text-text-muted">{localize('com_docvalidator_start_hint')}</p>
+            <p className="mt-2 text-xs text-text-muted">
+              {localize('com_docvalidator_start_hint')}
+            </p>
           </Panel>
 
           {selectedProfile && (
@@ -914,15 +948,17 @@ export default function DocValidatorView() {
                     </span>
                   </AccordionTrigger>
                   <AccordionContent>
-                    {criteriaQuery.isLoading ? (
+                    {criteriaQuery.isFetching && criteria.length === 0 && (
                       <p className="py-2 text-sm text-text-secondary">
                         {localize('com_docvalidator_criteria_loading')}
                       </p>
-                    ) : criteria.length === 0 ? (
+                    )}
+                    {!criteriaQuery.isFetching && criteria.length === 0 && (
                       <p className="py-2 text-sm text-text-secondary">
                         {localize('com_docvalidator_criteria_empty')}
                       </p>
-                    ) : (
+                    )}
+                    {criteria.length > 0 && (
                       <ol className="flex flex-col gap-2">
                         {criteria.map((criterion, index) => (
                           <li
@@ -930,7 +966,9 @@ export default function DocValidatorView() {
                             className="rounded-md border border-border-light bg-surface-primary px-3 py-2"
                           >
                             <div className="flex items-baseline gap-2">
-                              <span className="text-xs tabular-nums text-text-muted">{index + 1}</span>
+                              <span className="text-xs tabular-nums text-text-muted">
+                                {index + 1}
+                              </span>
                               <span className="text-sm font-medium text-text-primary">
                                 {criterion.title}
                               </span>
@@ -954,12 +992,30 @@ export default function DocValidatorView() {
             <RunPanel
               run={runQuery.data}
               webURL={webURL}
-              criteriaCount={selectedProfile?.criteria_count}
+              criteriaCount={
+                profiles.find((profile) => profile.name === runQuery.data?.profile_name)
+                  ?.criteria_count
+              }
               onNewRun={handleNewRun}
             />
           )}
 
-          {runId != null && <QaPanel runId={runId} />}
+          {runQuery.isError && (
+            <Panel>
+              <p className="text-sm text-status-error">
+                {localize('com_docvalidator_status_error')}
+              </p>
+              <Button type="button" variant="outline" onClick={() => void runQuery.refetch()}>
+                {localize('com_docvalidator_retry')}
+              </Button>
+              <Button type="button" variant="ghost" onClick={handleNewRun}>
+                {localize('com_docvalidator_new_run')}
+              </Button>
+            </Panel>
+          )}
+          {runQuery.data && !runQuery.isError && (
+            <QaPanel key={runQuery.data.id} runId={runQuery.data.id} userId={userId} />
+          )}
         </div>
       </main>
     </div>

@@ -759,8 +759,8 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
       executionProfile: 'default',
     });
   } else if (tool_resource === EToolResources.doc_validation) {
-    if (isImage) {
-      throw new Error('Images cannot be validated as documents');
+    if (!messageAttachment || isImage || !/\.(pdf|docx|xlsx|pptx)$/i.test(file.originalname)) {
+      throw new Error('Document validation accepts PDF, DOCX, XLSX and PPTX message attachments');
     }
     const docvalidatorRuntime = resolveDocvalidatorConfig(appConfig?.docvalidator);
     if (!docvalidatorRuntime?.dochubMCP) {

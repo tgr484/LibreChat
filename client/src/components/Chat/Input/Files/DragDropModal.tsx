@@ -4,6 +4,7 @@ import { OGDialog, OGDialogTemplate } from '@librechat/client';
 import { Constants, Providers, EToolResources } from 'librechat-data-provider';
 import {
   FileSearch,
+  ListChecks,
   ImageUpIcon,
   FileType2Icon,
   FileImageIcon,
@@ -52,6 +53,11 @@ const DragDropModal = () => {
         return {
           label: localize('com_ui_upload_code_environment'),
           icon: <TerminalSquareIcon className="icon-md" />,
+        };
+      case EToolResources.doc_validation:
+        return {
+          label: localize('com_docvalidator_title'),
+          icon: <ListChecks className="icon-md" />,
         };
       case EToolResources.context:
         return {

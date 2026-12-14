@@ -2143,6 +2143,8 @@ export type TStartupConfig = {
   thinkingEndpoints?: string[];
   /** DocValidator integration is on: gates the view, the sidebar and the model-menu entry. */
   docvalidatorEnabled?: boolean;
+  /** Chat attachments can be uploaded privately to DocHub for validation. */
+  docvalidatorChatUploadEnabled?: boolean;
   /** Public DocValidator web UI, used to build links to validation runs. */
   docvalidatorWebURL?: string;
 };

@@ -21,7 +21,11 @@ export default function useFileUploadRouter() {
 
   return useCallback(
     (files: File[], toolResource?: EToolResources, uploadLifecycle?: UploadLifecycleCallbacks) => {
-      if (toolResource && toolResource !== EToolResources.file_search) {
+      if (
+        toolResource &&
+        toolResource !== EToolResources.file_search &&
+        toolResource !== EToolResources.doc_validation
+      ) {
         setEphemeralAgent((prev) => ({
           ...prev,
           [toolResource]: true,

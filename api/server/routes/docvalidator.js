@@ -26,7 +26,7 @@ const ALLOWED_EXTENSIONS = new Set(['.pdf', '.docx', '.xlsx', '.pptx']);
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_UPLOAD_SIZE },
+  limits: { fileSize: MAX_UPLOAD_SIZE, fields: 0, files: 1 },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (ALLOWED_EXTENSIONS.has(ext)) {
@@ -46,7 +46,22 @@ router.get('/profiles', listDocvalidatorProfilesHandler);
  * Proxies one document to DocValidator under the user's identity.
  * @route POST /api/docvalidator/documents
  */
-router.post('/documents', upload.single('file'), uploadDocvalidatorDocumentHandler);
+const uploadDocument = upload.single('file');
+router.post(
+  '/documents',
+  (req, res, next) => {
+    uploadDocument(req, res, (err) => {
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({ error: 'File is larger than 50 MB' });
+      }
+      if (err) {
+        return res.status(400).json({ error: err.message });
+      }
+      next();
+    });
+  },
+  uploadDocvalidatorDocumentHandler,
+);
 
 /**
  * Conversion status of a document.
@@ -89,13 +104,5 @@ router.post('/validation-runs/:id/cancel', cancelDocvalidatorRunHandler);
  * @route POST /api/docvalidator/validation-runs/:id/ask
  */
 router.post('/validation-runs/:id/ask', askDocvalidatorRunHandler);
-
-// Multer errors arrive before any handler; answer like the handlers do.
-router.use((err, _req, res, _next) => {
-  if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-    return res.status(413).json({ error: 'File is larger than 50 MB' });
-  }
-  return res.status(400).json({ error: err.message });
-});
 
 module.exports = router;
