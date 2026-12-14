@@ -1788,6 +1788,30 @@ export enum RetentionMode {
   TEMPORARY = 'temporary',
 }
 
+const mcpServiceViewSchema = z.object({
+  title: z.string().trim().min(1),
+  url: z
+    .string()
+    .url()
+    .refine((value) => {
+      if (!URL.canParse(value)) {
+        return false;
+      }
+      const url = new URL(value);
+      const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      return (
+        (url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback)) &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash
+      );
+    }, 'Service URL must use HTTPS (HTTP is allowed on loopback) without credentials, query, or fragment'),
+  linkPaths: z.array(z.string().regex(/^\/(?:[\w-]+\/)*[\w-]+$/)).optional(),
+});
+
+export type MCPServiceView = z.infer<typeof mcpServiceViewSchema>;
+
 export const interfaceSchema = z
   .object({
     privacyPolicy: z
@@ -1799,6 +1823,9 @@ export const interfaceSchema = z
     termsOfService: termsOfServiceSchema.optional(),
     customWelcome: z.string().optional(),
     mcpServers: mcpServersSchema.optional(),
+    mcpServiceViews: z
+      .record(z.string().regex(/^[a-z][a-z0-9_-]*$/), mcpServiceViewSchema)
+      .optional(),
     modelSelect: z.boolean().optional(),
     parameters: z.boolean().optional(),
     multiConvo: z.boolean().optional(),

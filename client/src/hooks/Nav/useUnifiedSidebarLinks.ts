@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, MessagesSquare } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { BarChart3, Boxes, MessagesSquare } from 'lucide-react';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
+import { getChatPath } from '~/components/MCPServices/links';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useAuthContext } from '~/hooks';
 import store from '~/store';
@@ -28,6 +29,7 @@ export default function useUnifiedSidebarLinks() {
     () => startupConfig?.interface ?? defaultInterface,
     [startupConfig],
   );
+  const hasServiceViews = Object.keys(interfaceConfig.mcpServiceViews ?? {}).length > 0;
   const insightsFeatureEnabled = startupConfig?.insightsEnabled === true;
   const isInsightsRoute = location.pathname.startsWith('/insights');
   const { data: insightsAccess, isLoading: isInsightsAccessLoading } = useInsightsAccessQuery(
@@ -72,11 +74,24 @@ export default function useUnifiedSidebarLinks() {
       Component: ConversationsSection,
     };
 
+    const navigationLinks = [...sideNavLinks];
+    if (hasServiceViews) {
+      navigationLinks.push({
+        id: 'services',
+        title: 'com_ui_mcp_service_views',
+        icon: Boxes,
+        onClick: () =>
+          navigate('/services', {
+            state: { chatPath: getChatPath(location.pathname) },
+          }),
+      });
+    }
+
     if (
       !insightsFeatureEnabled ||
       (!isInsightsRoute && !isInsightsAccessLoading && insightsAccess?.access !== true)
     ) {
-      return [conversationLink, ...sideNavLinks];
+      return [conversationLink, ...navigationLinks];
     }
 
     const insightsLink: NavLink = {
@@ -91,12 +106,12 @@ export default function useUnifiedSidebarLinks() {
         }
       },
     };
-    const mcpIndex = sideNavLinks.findIndex((link) => link.id === 'mcp-builder');
-    const nextLinks = [...sideNavLinks];
-    nextLinks.splice(mcpIndex >= 0 ? mcpIndex + 1 : nextLinks.length, 0, insightsLink);
+    const mcpIndex = navigationLinks.findIndex((link) => link.id === 'mcp-builder');
+    navigationLinks.splice(mcpIndex >= 0 ? mcpIndex + 1 : sideNavLinks.length, 0, insightsLink);
 
-    return [conversationLink, ...nextLinks];
+    return [conversationLink, ...navigationLinks];
   }, [
+    hasServiceViews,
     insightsAccess?.access,
     insightsFeatureEnabled,
     isInsightsAccessLoading,

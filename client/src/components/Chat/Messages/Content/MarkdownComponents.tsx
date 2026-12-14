@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useRef, useEffect } from 'react';
+import React, { memo, useContext, useMemo, useRef, useEffect } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useToastContext } from '@librechat/client';
 import { PermissionTypes, Permissions, apiBaseUrl } from 'librechat-data-provider';
@@ -9,8 +9,11 @@ import {
   toAbsoluteFilePath,
 } from '~/utils';
 import Mermaid, { MermaidErrorBoundary } from '~/components/Messages/Content/Mermaid';
+import { MCPServiceViewsContext } from '~/components/MCPServices/context';
 import { useCodeBlockContext, useMediaContext } from '~/Providers';
+import { getServiceRoute } from '~/components/MCPServices/links';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
+import ServiceLink from '~/components/MCPServices/Link';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import { useFileDownload } from '~/data-provider';
 import { useLocalize } from '~/hooks';
@@ -115,6 +118,8 @@ type TAnchorProps = {
 };
 
 export const a: React.ElementType = memo(function MarkdownAnchor({ href, children }: TAnchorProps) {
+  const serviceViews = useContext(MCPServiceViewsContext);
+  const serviceRoute = serviceViews && getServiceRoute(href, serviceViews);
   const user = useRecoilValue(store.user);
   const { showToast } = useToastContext();
   const localize = useLocalize();
@@ -138,6 +143,10 @@ export const a: React.ElementType = memo(function MarkdownAnchor({ href, childre
 
   const { refetch: downloadFile } = useFileDownload(user?.id ?? '', file_id, { direct: false });
   const props: { target?: string; onClick?: React.MouseEventHandler } = { target: '_blank' };
+
+  if (serviceRoute) {
+    return <ServiceLink to={serviceRoute}>{children}</ServiceLink>;
+  }
 
   if (!file_id || !filename) {
     return (
