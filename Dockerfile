@@ -3,16 +3,16 @@
 # Base node image
 FROM node:24.16.0-alpine AS node
 
-RUN apk upgrade --no-cache
-RUN apk add --no-cache jemalloc
-RUN apk add --no-cache python3 py3-pip uv
-
-# Set environment variable to use jemalloc
-ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2
-
-# Add `uv` for extended MCP support
-COPY --from=ghcr.io/astral-sh/uv:0.9.5-python3.12-alpine /usr/local/bin/uv /usr/local/bin/uvx /bin/
-RUN uv --version
+# TEST-BENCH ONLY (feat/docvalidator-integration): rnt-proxy режет dl-cdn.alpinelinux.org
+# (403) и ghcr.io blob CDN, а зеркал v3.24 в кластере нет — apk-слои (jemalloc, python3,
+# uv) и LD_PRELOAD выключены до PR в main, где сборка идёт с доступом к CDN.
+# Стенду они не нужны: MCP docvalidator — streamable-http, uvx не вызывается.
+# RUN apk upgrade --no-cache
+# RUN apk add --no-cache jemalloc
+# RUN apk add --no-cache python3 py3-pip uv
+# ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2
+# COPY --from=ghcr.io/astral-sh/uv:0.9.5-python3.12-alpine /usr/local/bin/uv /usr/local/bin/uvx /bin/
+# RUN uv --version
 
 # Set configurable max-old-space-size with default
 ARG NODE_MAX_OLD_SPACE_SIZE=6144
@@ -30,6 +30,12 @@ COPY --chown=node:node client/package.json ./client/package.json
 COPY --chown=node:node packages/data-provider/package.json ./packages/data-provider/package.json
 COPY --chown=node:node packages/data-schemas/package.json ./packages/data-schemas/package.json
 COPY --chown=node:node packages/api/package.json ./packages/api/package.json
+
+# TEST-BENCH ONLY: rnt-proxy режет cdn.sheetjs.com (403), а xlsx берётся оттуда напрямую
+# (SheetJS не публикуется в npm). Тарбалл лежит в контексте сборки, sha512 совпадает с
+# package-lock.json; URL меняется на file://. Вернуть перед PR в main.
+COPY xlsx-0.20.3.tgz /tmp/xlsx-0.20.3.tgz
+RUN sed -i 's|https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz|file:///tmp/xlsx-0.20.3.tgz|g' package-lock.json api/package.json packages/api/package.json
 
 RUN \
     # Allow mounting of these files, which have no default

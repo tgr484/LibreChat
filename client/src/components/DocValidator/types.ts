@@ -1,0 +1,122 @@
+/**
+ * Client-side mirrors of the DocValidator REST responses the `/docvalidator`
+ * view consumes (`api/server/routes/docvalidator.js`). Field names stay in the
+ * service's snake_case so the view renders them without a translation layer.
+ */
+
+export type DvConversionStatus = 'pending' | 'converting' | 'done' | 'error' | string;
+
+export interface DvDocument {
+  id: number;
+  owner_id: number;
+  original_filename: string;
+  file_type: string;
+  conversion_status: DvConversionStatus;
+  conversion_error?: string | null;
+  page_count?: number | null;
+  page_unit?: string | null;
+  source?: string;
+  uploaded_at?: string;
+}
+
+export interface DvProfileRole {
+  key: string;
+  label?: string;
+  required?: boolean;
+}
+
+export interface DvProfile {
+  id: number;
+  key: string;
+  name: string;
+  description?: string | null;
+  group_id?: number;
+  roles: DvProfileRole[];
+  criteria_count?: number;
+}
+
+export interface DvCriterion {
+  id: number;
+  title: string;
+  description?: string | null;
+  section?: string | null;
+  position?: number;
+}
+
+export interface DvCriteriaGroup {
+  id: number;
+  name?: string;
+  criteria: DvCriterion[];
+}
+
+export interface DvRunResult {
+  criterion_id: number;
+  criterion_title?: string;
+  status: string;
+  criterion_description?: string | null;
+  doc_role?: string | null;
+  page_reference?: string | null;
+  evidence_quote?: string | null;
+  defect_quote?: string | null;
+  recommendation?: string | null;
+  judge_status?: string | null;
+  judge_comment?: string | null;
+}
+
+export interface DvRunDocument {
+  role_key: string;
+  document_id: number;
+  original_filename?: string;
+}
+
+export interface DvRun {
+  /** REST answers with `id`, not `run_id` — do not guess. */
+  id: number;
+  status: string;
+  profile_name?: string | null;
+  results?: DvRunResult[];
+  documents?: DvRunDocument[];
+}
+
+export interface DvRunCreatePayload {
+  profile_key: string;
+  documents: Array<{ document_id: number; role_key?: string | null }>;
+  llm_mode?: string;
+  llm_model?: string | null;
+  llm_judge?: string | null;
+}
+
+export interface DvAskTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface DvAskPayload {
+  question: string;
+  history: DvAskTurn[];
+}
+
+export interface DvAskAnswer {
+  run_id: number;
+  answer: string;
+}
+
+export interface DvPreviewRole {
+  key: string;
+  label: string;
+  confidence: number;
+}
+
+export interface DvPreviewDocument {
+  document_id: number;
+  filename: string;
+  conversion_status: string;
+  roles: DvPreviewRole[];
+}
+
+export interface DvPackagePreview {
+  profile_key: string;
+  required: Array<{ key: string; label: string }>;
+  documents: DvPreviewDocument[];
+  auto_coverage: { covered: string[]; missing: string[] };
+}

@@ -14,6 +14,7 @@ const {
   getEndpointsDropParamsMap,
   resolveDochubAgentsConfig,
   resolveThinkingEndpoints,
+  resolveDocvalidatorConfig,
 } = require('@librechat/api');
 const { EModelEndpoint, defaultSocialLogins } = require('librechat-data-provider');
 const { logger, getTenantId, SystemCapabilities } = require('@librechat/data-schemas');
@@ -327,6 +328,20 @@ router.get('/', async function (req, res) {
     const dochubAgents = resolveDochubAgentsConfig(appConfig);
     if (dochubAgents) {
       payload.dochubAgents = dochubAgents;
+    }
+
+    /* Conjunction on purpose: attachment routing needs the MCP server too, so a
+     * half-enabled UI (view without the chat tools) is worse than none. The
+     * runtime resolver must also succeed — otherwise the routes would render a
+     * working view whose every call answers 503 "not configured". */
+    if (
+      resolveDocvalidatorConfig(appConfig?.docvalidator) &&
+      appConfig?.mcpConfig?.docvalidator
+    ) {
+      payload.docvalidatorEnabled = true;
+      if (appConfig.docvalidator.webURL) {
+        payload.docvalidatorWebURL = appConfig.docvalidator.webURL;
+      }
     }
 
     const buildInfo = buildBuildInfoPayload(appConfig?.interfaceConfig);

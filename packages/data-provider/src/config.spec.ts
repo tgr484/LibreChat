@@ -3,6 +3,7 @@ import {
   allowedAddressesSchema,
   bedrockModels,
   configSchema,
+  docvalidatorSchema,
   excludedKeys,
   resolveEndpointType,
   webSearchSchema,
@@ -904,6 +905,50 @@ describe('allowedAddressesSchema', () => {
       });
       expect(result.success).toBe(false);
     });
+  });
+});
+
+describe('docvalidatorSchema', () => {
+  it('defaults: disabled, upload-friendly timeout, no addresses', () => {
+    expect(docvalidatorSchema.parse({})).toEqual({
+      enabled: false,
+      allowedAddresses: undefined,
+      requestTimeoutMs: 60000,
+    });
+  });
+
+  it('parses a compose-network block', () => {
+    const parsed = docvalidatorSchema.parse({
+      enabled: true,
+      baseURL: 'http://docvalidator:8000',
+      allowedAddresses: ['docvalidator:8000'],
+      serviceToken: 'svc',
+      webURL: 'https://docvalidator.rnd-ai.rn-t.ru',
+    });
+    expect(parsed.enabled).toBe(true);
+    expect(parsed.baseURL).toBe('http://docvalidator:8000');
+    expect(parsed.allowedAddresses).toEqual(['docvalidator:8000']);
+  });
+
+  it('rejects a bare hostname without port in allowedAddresses', () => {
+    expect(() => docvalidatorSchema.parse({ allowedAddresses: ['docvalidator'] })).toThrow();
+  });
+
+  it('rejects a public IP literal in allowedAddresses', () => {
+    expect(() => docvalidatorSchema.parse({ allowedAddresses: ['8.8.8.8:8000'] })).toThrow();
+  });
+
+  it('mounts on configSchema', () => {
+    const result = configSchema.safeParse({
+      version: '1.0',
+      docvalidator: {
+        enabled: true,
+        baseURL: 'http://docvalidator:8000',
+        allowedAddresses: ['docvalidator:8000'],
+        serviceToken: 'svc',
+      },
+    });
+    expect(result.success).toBe(true);
   });
 });
 

@@ -8,6 +8,7 @@ import {
   renderSearchResults,
   renderCustomGroups,
 } from './components';
+import DocValidatorItem from './components/DocValidatorItem';
 import { ModelSelectorProvider, useModelSelectorContext } from './ModelSelectorContext';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
 import { ModelSelectorChatProvider } from './ModelSelectorChatContext';
@@ -134,6 +135,7 @@ function ModelSelectorContent({ placement }: { placement: ModelSelectorPlacement
             {renderEndpoints(mappedEndpoints ?? [])}
             {/* Render custom groups (specs with group field not matching any endpoint) */}
             {renderCustomGroups(modelSpecs || [], mappedEndpoints ?? [])}
+            <DocValidatorItem label={localize('com_docvalidator_navigation')} />
           </>
         )}
       </Menu>

@@ -426,6 +426,7 @@ const startServer = async () => {
   app.use('/api/schedules', rejectScheduleWritesUntilReady, routes.schedules);
   app.use('/api/permissions', routes.accessPermissions);
   app.use('/api/dochub', routes.dochub);
+  app.use('/api/docvalidator', routes.docvalidator);
 
   app.use('/api/tags', routes.tags);
   app.use('/api/mcp', routes.mcp);
