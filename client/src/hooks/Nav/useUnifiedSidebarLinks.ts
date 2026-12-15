@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, FileCheck2, MessagesSquare } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { BarChart3, Boxes, FileCheck2, MessagesSquare } from 'lucide-react';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
+import { getChatPath } from '~/components/MCPServices/links';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useAuthContext } from '~/hooks';
 import store from '~/store';
@@ -28,6 +29,7 @@ export default function useUnifiedSidebarLinks() {
     () => startupConfig?.interface ?? defaultInterface,
     [startupConfig],
   );
+  const hasServiceViews = Object.keys(interfaceConfig.mcpServiceViews ?? {}).length > 0;
   const insightsFeatureEnabled = startupConfig?.insightsEnabled === true;
   const docvalidatorEnabled = startupConfig?.docvalidatorEnabled === true;
   const isInsightsRoute = location.pathname.startsWith('/insights');
@@ -73,11 +75,23 @@ export default function useUnifiedSidebarLinks() {
       Component: ConversationsSection,
     };
 
-    const nextLinks = [...sideNavLinks];
+    const navigationLinks = [...sideNavLinks];
     const insertAfter = (link: NavLink, anchorId: string) => {
-      const idx = nextLinks.findIndex((item) => item.id === anchorId);
-      nextLinks.splice(idx >= 0 ? idx + 1 : nextLinks.length, 0, link);
+      const idx = navigationLinks.findIndex((item) => item.id === anchorId);
+      navigationLinks.splice(idx >= 0 ? idx + 1 : navigationLinks.length, 0, link);
     };
+
+    if (hasServiceViews) {
+      navigationLinks.push({
+        id: 'services',
+        title: 'com_ui_mcp_service_views',
+        icon: Boxes,
+        onClick: () =>
+          navigate('/services', {
+            state: { chatPath: getChatPath(location.pathname) },
+          }),
+      });
+    }
 
     const insightsVisible =
       insightsFeatureEnabled &&
@@ -118,9 +132,10 @@ export default function useUnifiedSidebarLinks() {
       );
     }
 
-    return [conversationLink, ...nextLinks];
+    return [conversationLink, ...navigationLinks];
   }, [
     docvalidatorEnabled,
+    hasServiceViews,
     insightsAccess?.access,
     insightsFeatureEnabled,
     isInsightsAccessLoading,
