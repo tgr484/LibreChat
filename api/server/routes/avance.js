@@ -83,7 +83,12 @@ async function resolveUpstream() {
   if (!avance || avance.enabled !== true || !avance.baseURL) {
     return undefined;
   }
-  if (cachedUpstream && cachedUpstream.baseURL === avance.baseURL) {
+  const publicOrigin = avance.publicOrigin;
+  if (
+    cachedUpstream &&
+    cachedUpstream.baseURL === avance.baseURL &&
+    cachedUpstream.publicOrigin === publicOrigin
+  ) {
     return cachedUpstream.target;
   }
 
@@ -107,8 +112,9 @@ async function resolveUpstream() {
     transport: url.protocol === 'https:' ? https : http,
     host: url.hostname,
     port: url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80,
+    publicOrigin: avance.publicOrigin || undefined,
   };
-  cachedUpstream = { baseURL: avance.baseURL, target };
+  cachedUpstream = { baseURL: avance.baseURL, publicOrigin, target };
   return target;
 }
 
@@ -191,6 +197,12 @@ function createAvanceProxyMiddleware() {
     }
     headers['x-authenticated-user'] = userId;
     headers.host = `${upstream.host}:${upstream.port}`;
+    /** ao1's CSRF guard matches Origin against its PUBLIC_BASE_URL origin; when
+     *  configured, present that origin so writes pass however LibreChat is reached. */
+    if (upstream.publicOrigin) {
+      headers.origin = upstream.publicOrigin;
+      headers.referer = `${upstream.publicOrigin}${upstreamPath}`;
+    }
 
     const proxyReq = upstream.transport.request(
       {

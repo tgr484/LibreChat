@@ -2567,6 +2567,10 @@ export const avanceSchema = z.object({
   enabled: z.boolean().default(false),
   /** Upstream address of the ao1 container, e.g. `http://avance:8080`. */
   baseURL: z.string().url(),
+  /** Public browser origin ao1 expects in Origin/Referer (its PUBLIC_BASE_URL
+   *  origin). When set, the proxy rewrites these headers so ao1's CSRF guard
+   *  accepts writes regardless of how LibreChat itself is reached. */
+  publicOrigin: z.string().url().optional(),
 });
 
 export type TAvanceConfig = DeepPartial<z.infer<typeof avanceSchema>>;
