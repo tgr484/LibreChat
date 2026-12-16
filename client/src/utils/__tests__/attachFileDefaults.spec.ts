@@ -70,6 +70,20 @@ describe('isFileValidForProvider', () => {
 });
 
 describe('getDefaultToolResource', () => {
+  it.each([
+    ['report.DOCX', EToolResources.doc_validation],
+    ['photo.png', undefined],
+    ['recording.mp3', EToolResources.context],
+  ])('routes %s with DocValidator selected', (name, expected) => {
+    expect(
+      getDefaultToolResource({
+        files: [{ name, type: name.endsWith('.png') ? 'image/png' : '' }],
+        contextEnabled: true,
+        docValidationEnabled: true,
+      }),
+    ).toBe(expected);
+  });
+
   it('returns undefined (native) when every file is natively supported', () => {
     const files = [makeFile('photo.png', 'image/png')];
     const result = getDefaultToolResource({

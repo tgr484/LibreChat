@@ -1788,6 +1788,36 @@ export enum RetentionMode {
   TEMPORARY = 'temporary',
 }
 
+const mcpServiceViewSchema = z.object({
+  title: z.string().trim().min(1),
+  url: z
+    .string()
+    .url()
+    .refine((value) => {
+      if (!URL.canParse(value)) {
+        return false;
+      }
+      const url = new URL(value);
+      const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      return (
+        (url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback)) &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash
+      );
+    }, 'Service URL must use HTTPS (HTTP is allowed on loopback) without credentials, query, or fragment'),
+  linkPaths: z.array(z.string().regex(/^\/(?:[\w-]+\/)*[\w-]+$/)).optional(),
+  /**
+   * Same-origin bootstrap endpoint (e.g. `/api/avance/session`) that issues the
+   * scoped proxy cookie; when set, the view may embed the service even when it
+   * is served from the LibreChat origin itself.
+   */
+  sessionApi: z.string().optional(),
+});
+
+export type MCPServiceView = z.infer<typeof mcpServiceViewSchema>;
+
 export const interfaceSchema = z
   .object({
     privacyPolicy: z
@@ -1799,6 +1829,9 @@ export const interfaceSchema = z
     termsOfService: termsOfServiceSchema.optional(),
     customWelcome: z.string().optional(),
     mcpServers: mcpServersSchema.optional(),
+    mcpServiceViews: z
+      .record(z.string().regex(/^[a-z][a-z0-9_-]*$/), mcpServiceViewSchema)
+      .optional(),
     modelSelect: z.boolean().optional(),
     parameters: z.boolean().optional(),
     multiConvo: z.boolean().optional(),
@@ -2143,6 +2176,8 @@ export type TStartupConfig = {
   thinkingEndpoints?: string[];
   /** DocValidator integration is on: gates the view, the sidebar and the model-menu entry. */
   docvalidatorEnabled?: boolean;
+  /** Chat attachments can be uploaded privately to DocHub for validation. */
+  docvalidatorChatUploadEnabled?: boolean;
   /** Public DocValidator web UI, used to build links to validation runs. */
   docvalidatorWebURL?: string;
 };
@@ -2523,6 +2558,23 @@ export const docvalidatorSchema = z.object({
 
 export type TDocvalidatorConfig = DeepPartial<z.infer<typeof docvalidatorSchema>>;
 
+/**
+ * AvanceReportService (АО-1) — served through LibreChat at `/avance-app` by the
+ * authenticated transparent proxy (`api/server/routes/avance.js`), so the
+ * browser shares the LibreChat session instead of a separate login.
+ */
+export const avanceSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** Upstream address of the ao1 container, e.g. `http://avance:8080`. */
+  baseURL: z.string().url(),
+  /** Public browser origin ao1 expects in Origin/Referer (its PUBLIC_BASE_URL
+   *  origin). When set, the proxy rewrites these headers so ao1's CSRF guard
+   *  accepts writes regardless of how LibreChat itself is reached. */
+  publicOrigin: z.string().url().optional(),
+});
+
+export type TAvanceConfig = DeepPartial<z.infer<typeof avanceSchema>>;
+
 export const summarizationTriggerSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('token_ratio'),
@@ -2802,6 +2854,7 @@ export const configSchema = z.object({
   memory: memorySchema.optional(),
   dochub: dochubSchema.optional(),
   docvalidator: docvalidatorSchema.optional(),
+  avance: avanceSchema.optional(),
   thinking: thinkingSchema.optional(),
   summarization: summarizationConfigSchema.optional(),
   skillSync: skillSyncConfigSchema,

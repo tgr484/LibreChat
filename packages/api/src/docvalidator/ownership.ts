@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { logger } from '@librechat/data-schemas';
+import { logger, getTenantId } from '@librechat/data-schemas';
 
 /**
  * Local ownership ledger for DocValidator resources created through the proxy.
@@ -12,25 +12,29 @@ export type DocvalidatorResourceKind = 'document' | 'run';
 
 const ownershipSchema = new mongoose.Schema(
   {
+    tenantId: { type: String },
     user: { type: String, required: true },
     kind: { type: String, enum: ['document', 'run'], required: true },
     resourceId: { type: Number, required: true },
   },
   { timestamps: true },
 );
-ownershipSchema.index({ user: 1, kind: 1, resourceId: 1 }, { unique: true });
+ownershipSchema.index({ tenantId: 1, user: 1, kind: 1, resourceId: 1 }, { unique: true });
 
 function getOwnershipModel(): mongoose.Model<{
+  tenantId?: string | null;
   user: string;
   kind: DocvalidatorResourceKind;
   resourceId: number;
 }> {
   return (
     mongoose.models.DocvalidatorOwnership ??
-    mongoose.model<{ user: string; kind: DocvalidatorResourceKind; resourceId: number }>(
-      'DocvalidatorOwnership',
-      ownershipSchema,
-    )
+    mongoose.model<{
+      tenantId?: string | null;
+      user: string;
+      kind: DocvalidatorResourceKind;
+      resourceId: number;
+    }>('DocvalidatorOwnership', ownershipSchema)
   );
 }
 
@@ -43,11 +47,12 @@ export async function claimDocvalidatorResources(
   if (ids.length === 0) {
     return;
   }
+  const tenantId = getTenantId() ?? null;
   await getOwnershipModel().bulkWrite(
     [...new Set(ids)].map((resourceId) => ({
       updateOne: {
-        filter: { user, kind, resourceId },
-        update: { $setOnInsert: { user, kind, resourceId } },
+        filter: { tenantId, user, kind, resourceId },
+        update: { $setOnInsert: { tenantId, user, kind, resourceId } },
         upsert: true,
       },
     })),
@@ -65,12 +70,15 @@ export async function ownsDocvalidatorResources(
     return true;
   }
   const found = await getOwnershipModel().countDocuments({
+    tenantId: getTenantId() ?? null,
     user,
     kind,
     resourceId: { $in: unique },
   });
   if (found !== unique.length) {
-    logger.warn(`[docvalidator] ownership check failed: user=${user} kind=${kind} ids=${unique.join(',')}`);
+    logger.warn(
+      `[docvalidator] ownership check failed: user=${user} kind=${kind} ids=${unique.join(',')}`,
+    );
     return false;
   }
   return true;

@@ -181,6 +181,7 @@ export const AppService = async (params?: {
     memory,
     dochub,
     docvalidator: config.docvalidator,
+    avance: config.avance,
     thinking,
     speech,
     actions,

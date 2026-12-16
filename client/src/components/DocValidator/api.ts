@@ -1,6 +1,6 @@
 import { request } from 'librechat-data-provider';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { UseQueryOptions } from '@tanstack/react-query';
+import type { QueryKey, UseQueryOptions } from '@tanstack/react-query';
 import type {
   DvAskAnswer,
   DvAskPayload,
@@ -11,6 +11,7 @@ import type {
   DvRun,
   DvRunCreatePayload,
 } from './types';
+import { useAuthContext } from '~/hooks';
 
 /**
  * The `/api/docvalidator` proxy. Kept local to the feature instead of the shared
@@ -29,14 +30,23 @@ const dv = {
   packagePreview: '/api/docvalidator/validation-runs/package-preview',
 };
 
-export const DvQueryKeys = {
+const DvQueryKeys = {
   profiles: ['docvalidator', 'profiles'],
   document: (id: number) => ['docvalidator', 'document', id],
   criteriaGroup: (id: number) => ['docvalidator', 'criteria-group', id],
   run: (id: number) => ['docvalidator', 'run', id],
-  packagePreview: (profileKey: string, docIds: number[]) =>
-    ['docvalidator', 'package-preview', profileKey, ...[...docIds].sort((a, b) => a - b)],
+  packagePreview: (profileKey: string, docIds: number[]) => [
+    'docvalidator',
+    'package-preview',
+    profileKey,
+    ...[...docIds].sort((a, b) => a - b),
+  ],
 };
+
+function useDvQueryKey(key: QueryKey): QueryKey {
+  const { user } = useAuthContext();
+  return [...key, user?.id];
+}
 
 export const isBusy = (status?: string): boolean =>
   status === 'pending' ||
@@ -51,38 +61,46 @@ export const isBusy = (status?: string): boolean =>
  */
 const retryOnTransient = (failureCount: number, error: unknown): boolean => {
   const status = (error as { response?: { status?: number } })?.response?.status;
-  if (status != null && status >= 400 && status < 500) {
+  if (status != null && status >= 400 && status < 500 && status !== 429) {
     return false;
   }
   return failureCount < 2;
 };
 
 /**
- * react-query v4 passes `(data, error)` to `refetchInterval`. A row stuck on a
+ * react-query v4 passes `(data, query)` to `refetchInterval`. A row stuck on a
  * transient failure must heal itself, not wait for a reload — but a permanent
  * 4xx (gone, forbidden) must stop polling, or a stale persisted id hammers the
  * proxy forever.
  */
 const errorPollMs = (error: unknown): number | false => {
   const status = (error as { response?: { status?: number } })?.response?.status;
-  return status != null && status >= 400 && status < 500 ? false : 5000;
+  return status != null && status >= 400 && status < 500 && status !== 429 ? false : 5000;
 };
 
 /** Validation profiles for the picker. */
 export function useDvProfilesQuery(config?: UseQueryOptions<DvProfile[]>) {
   return useQuery<DvProfile[]>(
-    DvQueryKeys.profiles,
+    useDvQueryKey(DvQueryKeys.profiles),
     () => request.get<{ profiles: DvProfile[] }>(dv.profiles).then((r) => r.profiles ?? []),
     { retry: retryOnTransient, staleTime: 60_000, ...config },
   );
 }
 
 /** Criteria of a profile's group, for the view's criteria browser. */
-export function useDvCriteriaGroupQuery(groupId: number | undefined, config?: UseQueryOptions<DvCriteriaGroup>) {
+export function useDvCriteriaGroupQuery(
+  groupId: number | undefined,
+  config?: UseQueryOptions<DvCriteriaGroup>,
+) {
   return useQuery<DvCriteriaGroup>(
-    DvQueryKeys.criteriaGroup(groupId ?? 0),
+    useDvQueryKey(DvQueryKeys.criteriaGroup(groupId ?? 0)),
     () => request.get<DvCriteriaGroup>(dv.criteriaGroup(groupId as number)),
-    { enabled: groupId != null && groupId > 0, retry: retryOnTransient, staleTime: 300_000, ...config },
+    {
+      enabled: groupId != null && groupId > 0,
+      retry: retryOnTransient,
+      staleTime: 300_000,
+      ...config,
+    },
   );
 }
 
@@ -98,13 +116,17 @@ export function useUploadDvDocumentMutation() {
 /** Conversion status of one document; polls while the service is still working. */
 export function useDvDocumentQuery(id: number, config?: UseQueryOptions<DvDocument>) {
   return useQuery<DvDocument>(
-    DvQueryKeys.document(id),
+    useDvQueryKey(DvQueryKeys.document(id)),
     () => request.get<DvDocument>(dv.document(id)),
     {
       enabled: id > 0,
       retry: retryOnTransient,
-      refetchInterval: (data?: DvDocument, error?: unknown) =>
-        error ? errorPollMs(error) : isBusy(data?.conversion_status) ? 4000 : false,
+      refetchInterval: (data, query) => {
+        if (query.state.error) {
+          return errorPollMs(query.state.error);
+        }
+        return isBusy(data?.conversion_status) ? 4000 : false;
+      },
       ...config,
     },
   );
@@ -113,7 +135,7 @@ export function useDvDocumentQuery(id: number, config?: UseQueryOptions<DvDocume
 /** Package preview: auto-detected roles and required-role coverage; polls while converting. */
 export function useDvPackagePreviewQuery(profileKey: string, docIds: number[]) {
   return useQuery<DvPackagePreview>(
-    DvQueryKeys.packagePreview(profileKey, docIds),
+    useDvQueryKey(DvQueryKeys.packagePreview(profileKey, docIds)),
     () =>
       request.post(dv.packagePreview, {
         profile_key: profileKey,
@@ -122,12 +144,12 @@ export function useDvPackagePreviewQuery(profileKey: string, docIds: number[]) {
     {
       enabled: !!profileKey && docIds.length > 0,
       retry: retryOnTransient,
-      refetchInterval: (data?: DvPackagePreview, error?: unknown) =>
-        error
-          ? errorPollMs(error)
-          : (data?.documents ?? []).some((doc) => isBusy(doc.conversion_status))
-            ? 4000
-            : false,
+      refetchInterval: (data, query) => {
+        if (query.state.error) {
+          return errorPollMs(query.state.error);
+        }
+        return data?.documents.some((doc) => isBusy(doc.conversion_status)) ? 4000 : false;
+      },
     },
   );
 }
@@ -142,11 +164,12 @@ export function useCreateDvRunMutation() {
 /** Requests cancellation of a live run; the answer is the run in 'cancelling'. */
 export function useCancelDvRunMutation() {
   const queryClient = useQueryClient();
+  const { user } = useAuthContext();
   return useMutation<DvRun, unknown, number>(
     (id) => request.post(dv.runCancel(id), {}) as Promise<DvRun>,
     {
-      onSuccess: (run, id) => {
-        void queryClient.invalidateQueries(DvQueryKeys.run(id ?? run.id));
+      onSuccess: (_run, id) => {
+        void queryClient.invalidateQueries([...DvQueryKeys.run(id), user?.id]);
       },
     },
   );
@@ -161,11 +184,15 @@ export function useAskDvRunMutation() {
 
 /** Polls a run until it settles; the report rides on the same response. */
 export function useDvRunQuery(id: number, config?: UseQueryOptions<DvRun>) {
-  return useQuery<DvRun>(DvQueryKeys.run(id), () => request.get<DvRun>(dv.run(id)), {
+  return useQuery<DvRun>(useDvQueryKey(DvQueryKeys.run(id)), () => request.get<DvRun>(dv.run(id)), {
     enabled: id > 0,
     retry: retryOnTransient,
-    refetchInterval: (data?: DvRun, error?: unknown) =>
-      error ? errorPollMs(error) : isBusy(data?.status) ? 5000 : false,
+    refetchInterval: (data, query) => {
+      if (query.state.error) {
+        return errorPollMs(query.state.error);
+      }
+      return isBusy(data?.status) ? 5000 : false;
+    },
     ...config,
   });
 }

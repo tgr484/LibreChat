@@ -72,6 +72,7 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
     axios.create({
       baseURL: config.baseURL,
       timeout: config.requestTimeoutMs,
+      maxRedirects: 0,
       validateStatus: () => true,
       headers: {
         Authorization: `Bearer ${config.serviceToken}`,
@@ -135,7 +136,11 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
       // ArrayBufferLike (SharedArrayBuffer has no `resize`).
       const view = new Uint8Array(bytes.byteLength);
       view.set(bytes);
-      form.append('file', new Blob([view], { type: mimetype ?? 'application/octet-stream' }), filename);
+      form.append(
+        'file',
+        new Blob([view], { type: mimetype ?? 'application/octet-stream' }),
+        filename,
+      );
       return request<DocvalidatorDocument>({
         route: '/api/documents',
         url: '/api/documents',

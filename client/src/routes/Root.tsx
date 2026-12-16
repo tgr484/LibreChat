@@ -26,6 +26,7 @@ import {
   useFileMap,
 } from '~/hooks';
 import KeyboardShortcutsDialog from '~/components/Nav/KeyboardShortcutsDialog';
+import { MCPServiceViewsContext } from '~/components/MCPServices/context';
 import KeyboardDeleteDialog from '~/components/Nav/KeyboardDeleteDialog';
 import { useUserTermsQuery, useGetStartupConfig } from '~/data-provider';
 import { MobileDrawerScrim } from '~/components/UnifiedSidebar/mobile';
@@ -175,7 +176,9 @@ export default function Root() {
                      *  too late and drops too early. */
                     inert={isSmallScreen && (sidebarExpanded || isSliding) ? '' : undefined}
                   >
-                    <Outlet />
+                    <MCPServiceViewsContext.Provider value={config?.interface?.mcpServiceViews}>
+                      <Outlet />
+                    </MCPServiceViewsContext.Provider>
                   </div>
                   {/* Without the strip the scrim exists only for the travel:
                       through a close that began while the strip was still on
