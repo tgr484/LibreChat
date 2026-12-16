@@ -9,6 +9,7 @@ import {
   RequestPasswordReset,
 } from '~/components/Auth';
 import { MarketplaceProvider } from '~/components/Agents/MarketplaceContext';
+import FestiveSnowfall from '~/components/System/FestiveSnowfall';
 import AgentMarketplace from '~/components/Agents/Marketplace';
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
@@ -27,6 +28,7 @@ const AuthLayout = () => (
     <WithRum>
       <Outlet />
     </WithRum>
+    <FestiveSnowfall />
     <ApiErrorWatcher />
   </AuthContextProvider>
 );
