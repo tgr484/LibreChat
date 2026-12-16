@@ -23,7 +23,11 @@ export default function MCPServiceView() {
   const sessionApi = service?.sessionApi;
   const isCrossOrigin = target != null && target.origin !== window.location.origin;
   const canEmbed = target != null && (isCrossOrigin || sessionApi != null);
-  const usesSession = canEmbed && !isCrossOrigin && sessionApi != null;
+  /** `sessionApi` marks a LibreChat-proxied (same-app) view: embed it via a
+   *  relative path regardless of the configured origin, so it works on the real
+   *  host and behind a local tunnel alike. Cross-origin services (no sessionApi)
+   *  keep the absolute embed. */
+  const usesSession = canEmbed && sessionApi != null;
   /** Same-origin session services embed via a RELATIVE path so the view works
    *  on the real host and behind a local tunnel alike; the `#access=…` handoff
    *  fragment must survive into the iframe URL. */
