@@ -10,6 +10,12 @@ export const dvStateFamily = atomFamily((userId: string) => {
       getOnInit: true,
     }),
     profileKey: atomWithStorage<string>(`${key}.profileKey`, '', undefined, { getOnInit: true }),
+    llmMode: atomWithStorage<'reasoning' | 'no_thinking'>(
+      `${key}.llmMode`,
+      'reasoning',
+      undefined,
+      { getOnInit: true },
+    ),
     runId: atomWithStorage<number | null>(`${key}.runId`, null, undefined, { getOnInit: true }),
     qa: atom<{ runId: number | null; messages: DvAskTurn[] }>({ runId: null, messages: [] }),
   });
