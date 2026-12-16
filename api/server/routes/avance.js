@@ -113,6 +113,27 @@ async function resolveUpstream() {
 }
 
 /**
+ * ao1 ships `Content-Security-Policy: ... frame-ancestors 'none'`, which would
+ * block the SPA even in this same-origin iframe. Swap only that directive to
+ * `'self'` (the proxy serves ao1 under the LibreChat origin) and leave the rest
+ * of the policy untouched.
+ * @param {string} csp
+ * @returns {string}
+ */
+function relaxFrameAncestors(csp) {
+  const directives = csp.split(';');
+  let changed = false;
+  const out = directives.map((directive) => {
+    if (/^\s*frame-ancestors\b/i.test(directive)) {
+      changed = true;
+      return " frame-ancestors 'self'";
+    }
+    return directive;
+  });
+  return changed ? out.join(';') : csp;
+}
+
+/**
  * Transparent streaming proxy for `/avance-app/*` → the ao1 container, built
  * on Node's `http` module (no extra dependency). Streams both directions
  * unbuffered (multipart uploads, binary ZIP downloads).
@@ -183,7 +204,17 @@ function createAvanceProxyMiddleware() {
       (proxyRes) => {
         const responseHeaders = {};
         for (const [name, value] of Object.entries(proxyRes.headers)) {
-          if (HOP_BY_HOP_HEADERS.has(name.toLowerCase())) {
+          const lower = name.toLowerCase();
+          if (HOP_BY_HOP_HEADERS.has(lower)) {
+            continue;
+          }
+          // The SPA is embedded same-origin through this proxy, so framing must
+          // not be blocked by the upstream's own clickjacking headers.
+          if (lower === 'x-frame-options') {
+            continue;
+          }
+          if (lower === 'content-security-policy' && typeof value === 'string') {
+            responseHeaders[name] = relaxFrameAncestors(value);
             continue;
           }
           responseHeaders[name] = value;
