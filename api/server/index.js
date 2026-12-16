@@ -317,6 +317,16 @@ const startServer = async () => {
   app.use('/api/agents/chat', agentStartupIngressMiddleware);
   app.use(metricsMiddleware);
   app.use(noIndex);
+  /* Cookie parsing runs here (ahead of the body parsers) so the /avance-app
+   * proxy below can verify its scoped session cookie. cookie-parser only reads
+   * headers, so its position relative to the body parsers is otherwise inert. */
+  app.use(cookieParser());
+
+  /* Avance (АО-1) transparent proxy. MUST be mounted before the global body
+   * parsers: it streams the raw request (multipart uploads) and the raw
+   * response (binary ZIP downloads) through without buffering or consuming. */
+  app.use(routes.avance.createAvanceProxyMiddleware());
+
   app.use(express.json({ limit: '3mb' }));
   app.use(express.urlencoded({ extended: true, limit: '3mb' }));
   app.use(handleJsonParseError);
@@ -336,7 +346,6 @@ const startServer = async () => {
 
   app.use(mongoSanitize());
   app.use(cors());
-  app.use(cookieParser());
 
   if (!isEnabled(DISABLE_COMPRESSION)) {
     app.use(compression());
@@ -427,6 +436,7 @@ const startServer = async () => {
   app.use('/api/permissions', routes.accessPermissions);
   app.use('/api/dochub', routes.dochub);
   app.use('/api/docvalidator', routes.docvalidator);
+  app.use('/api/avance', routes.avance);
 
   app.use('/api/tags', routes.tags);
   app.use('/api/mcp', routes.mcp);

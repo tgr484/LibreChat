@@ -36,4 +36,23 @@ describe('MCP service links', () => {
     expect(getServiceTarget(service, '')?.href).toBe(service.url);
     expect(getServiceTarget(service, '#%')).toBeUndefined();
   });
+
+  it('routes same-origin proxied service links through the service view', () => {
+    const proxied = {
+      title: 'Advance reports',
+      url: 'https://chat-test.rnd-ai.rn-t.ru/avance-app/',
+      linkPaths: ['/avance-app/report'],
+      sessionApi: '/api/avance/session',
+    };
+    const href =
+      'https://chat-test.rnd-ai.rn-t.ru/avance-app/report/0123456789abcdef0123456789abcdef#access=tok';
+    const route = getServiceRoute(href, { avance: proxied });
+    expect(route).toBe(`/services/avance#${encodeURIComponent(href)}`);
+
+    const hash = new URL(route ?? '', 'https://chat-test.rnd-ai.rn-t.ru').hash;
+    const target = getServiceTarget(proxied, hash);
+    expect(target?.pathname.startsWith('/avance-app/report/')).toBe(true);
+    expect(target?.pathname).toBe('/avance-app/report/0123456789abcdef0123456789abcdef');
+    expect(target?.hash).toBe('#access=tok');
+  });
 });

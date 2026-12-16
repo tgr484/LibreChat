@@ -1808,6 +1808,12 @@ const mcpServiceViewSchema = z.object({
       );
     }, 'Service URL must use HTTPS (HTTP is allowed on loopback) without credentials, query, or fragment'),
   linkPaths: z.array(z.string().regex(/^\/(?:[\w-]+\/)*[\w-]+$/)).optional(),
+  /**
+   * Same-origin bootstrap endpoint (e.g. `/api/avance/session`) that issues the
+   * scoped proxy cookie; when set, the view may embed the service even when it
+   * is served from the LibreChat origin itself.
+   */
+  sessionApi: z.string().optional(),
 });
 
 export type MCPServiceView = z.infer<typeof mcpServiceViewSchema>;
@@ -2552,6 +2558,19 @@ export const docvalidatorSchema = z.object({
 
 export type TDocvalidatorConfig = DeepPartial<z.infer<typeof docvalidatorSchema>>;
 
+/**
+ * AvanceReportService (АО-1) — served through LibreChat at `/avance-app` by the
+ * authenticated transparent proxy (`api/server/routes/avance.js`), so the
+ * browser shares the LibreChat session instead of a separate login.
+ */
+export const avanceSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** Upstream address of the ao1 container, e.g. `http://avance:8080`. */
+  baseURL: z.string().url(),
+});
+
+export type TAvanceConfig = DeepPartial<z.infer<typeof avanceSchema>>;
+
 export const summarizationTriggerSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('token_ratio'),
@@ -2831,6 +2850,7 @@ export const configSchema = z.object({
   memory: memorySchema.optional(),
   dochub: dochubSchema.optional(),
   docvalidator: docvalidatorSchema.optional(),
+  avance: avanceSchema.optional(),
   thinking: thinkingSchema.optional(),
   summarization: summarizationConfigSchema.optional(),
   skillSync: skillSyncConfigSchema,
