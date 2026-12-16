@@ -21,6 +21,23 @@ type Opened = { ok: true; client: DocvalidatorClient; ldapId: string };
 
 const isResourceId = (id: number): boolean => Number.isSafeInteger(id) && id > 0;
 
+/**
+ * busboy (used by multer) decodes the multipart filename as latin1, so a
+ * UTF-8 Cyrillic name arrives mojibake ("Ð¤Ð°Ð¹Ð»_Ð§Ð¥..."). Reinterpret the
+ * bytes as UTF-8; the latin1 round-trip check converts only genuine
+ * latin1-of-UTF8 mojibake, never an already correctly decoded name.
+ */
+function decodeUploadFilename(name: string): string {
+  if (!name || !/[^\x00-\x7F]/.test(name)) {
+    return name;
+  }
+  const fixed = Buffer.from(name, 'latin1').toString('utf8');
+  if (fixed.includes('\uFFFD')) {
+    return name;
+  }
+  return Buffer.from(fixed, 'utf8').toString('latin1') === name ? fixed : name;
+}
+
 /** Mirrors the service's ask limits, so a bad payload fails here rather than as a 502. */
 const ASK_TEXT_LIMIT = 4000;
 const ASK_HISTORY_LIMIT = 12;
@@ -147,10 +164,11 @@ export async function uploadDocvalidatorDocumentHandler(
   if (!opened.ok) {
     return sendFailure(res, opened);
   }
+  const filename = decodeUploadFilename(file.originalname);
   try {
     await assertUploadContentAllowed({
       filters: req.config?.filters,
-      file: { originalname: file.originalname, mimetype: file.mimetype, size: file.buffer.length },
+      file: { originalname: filename, mimetype: file.mimetype, size: file.buffer.length },
       fileConfig: mergeFileConfig(req.config?.fileConfig),
       rawFileMode: 'opaque',
       ocrConfigured: false,
@@ -158,7 +176,7 @@ export async function uploadDocvalidatorDocumentHandler(
     });
     const result = await opened.client.uploadDocument({
       bytes: file.buffer,
-      filename: file.originalname,
+      filename,
       mimetype: file.mimetype,
     });
     if (!isResourceId(result?.id)) {

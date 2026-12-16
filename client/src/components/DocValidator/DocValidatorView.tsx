@@ -12,6 +12,7 @@ import {
   Label,
   Progress,
   Spinner,
+  Switch,
   TextareaAutosize,
 } from '@librechat/client';
 import {
@@ -67,13 +68,30 @@ const STATUS_KEYS: Record<string, TranslationKeys> = {
   cancelled: 'com_docvalidator_status_cancelled',
 };
 
-function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
+const VERDICT_KEYS: Record<string, TranslationKeys> = {
+  pass: 'com_docvalidator_verdict_pass',
+  fail: 'com_docvalidator_verdict_fail',
+  error: 'com_docvalidator_verdict_error',
+  pending: 'com_docvalidator_verdict_pending',
+  running: 'com_docvalidator_verdict_running',
+};
+
+/* Statuses the backend has settled: 'pending' rows are pre-inserted at run
+   creation and 'running' is still in flight, so neither counts as progress. */
+const DECIDED_STATUSES = new Set(['pass', 'fail', 'error']);
+
+function Panel({
+  children,
+  className,
+  ...rest
+}: React.HTMLAttributes<HTMLElement> & { children: React.ReactNode }) {
   return (
     <section
       className={cn(
         'min-w-0 rounded-lg border border-border-light bg-surface-primary p-5',
         className,
       )}
+      {...rest}
     >
       {children}
     </section>
@@ -210,18 +228,18 @@ function RunPanel({
   const cancellable = isBusy(run.status);
   const cancelError = cancelMutation.error as { response?: { data?: { error?: string } } } | null;
   const results = run.results ?? [];
-  const completed = results.length;
+  const completed = results.filter((entry) => DECIDED_STATUSES.has(entry.status)).length;
   const percent =
     criteriaCount && criteriaCount > 0
       ? Math.min(100, Math.round((completed / criteriaCount) * 100))
       : 0;
   return (
     <Panel>
-      <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <SectionTitle>
           {localize('com_docvalidator_run')} #{run.id}
         </SectionTitle>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {!finished && <Spinner className="size-4 text-text-secondary" />}
           <StatusBadge status={run.status} />
           {cancellable && (
@@ -299,11 +317,13 @@ function RunPanel({
       )}
       {results.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-sm">
+          <table className="w-full table-fixed text-left text-sm">
             <thead className="border-b border-border-medium text-xs text-text-secondary">
               <tr>
-                <th className="px-2 py-2 font-medium">{localize('com_docvalidator_criterion')}</th>
-                <th className="w-40 px-2 py-2 font-medium">
+                <th className="w-3/4 px-2 py-2 font-medium">
+                  {localize('com_docvalidator_criterion')}
+                </th>
+                <th className="w-1/4 px-2 py-2 font-medium">
                   {localize('com_docvalidator_result')}
                 </th>
               </tr>
@@ -312,16 +332,22 @@ function RunPanel({
               {results.map((entry) => {
                 const bad = /fail|error|reject|несоотв|наруш/i.test(entry.status);
                 const ok = !bad && /pass|ok|соотв|принят/i.test(entry.status);
+                const verdictKey = VERDICT_KEYS[entry.status];
                 return (
                   <tr key={entry.criterion_id}>
-                    <td className="px-2 py-3 text-text-primary">
+                    <td className="break-words px-2 py-3 text-text-primary">
                       <div>{entry.criterion_title ?? `#${entry.criterion_id}`}</div>
                       {entry.evidence_quote && (
                         <div className="mt-1 text-xs italic text-text-secondary">
                           …{entry.evidence_quote}…
                         </div>
                       )}
-                      {bad && entry.recommendation && (
+                      {entry.status === 'fail' && entry.defect_quote && (
+                        <div className="mt-1 text-xs text-status-error">
+                          {localize('com_docvalidator_defect')} {entry.defect_quote}
+                        </div>
+                      )}
+                      {(bad || entry.status === 'error') && entry.recommendation && (
                         <div className="mt-1 text-xs text-text-secondary">
                           {localize('com_docvalidator_recommendation')} {entry.recommendation}
                         </div>
@@ -346,13 +372,13 @@ function RunPanel({
                     </td>
                     <td
                       className={cn(
-                        'px-2 py-3',
+                        'break-words px-2 py-3',
                         bad && 'text-status-error',
                         ok && 'text-status-success',
                         !bad && !ok && 'text-text-secondary',
                       )}
                     >
-                      {entry.status}
+                      {verdictKey ? localize(verdictKey) : entry.status}
                     </td>
                   </tr>
                 );
@@ -497,6 +523,7 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
   const [docIds, setDocIds] = useAtom(state.docIds);
   const [roles, setRoles] = useAtom(state.roles);
   const [profileKey, setProfileKey] = useAtom(state.profileKey);
+  const [llmMode, setLlmMode] = useAtom(state.llmMode);
   const [runId, setRunId] = useAtom(state.runId);
   const setQa = useSetAtom(state.qa);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -524,6 +551,7 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
 
   const [uploading, setUploading] = useState(false);
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+  const [dragActive, setDragActive] = useState(false);
 
   const handleFiles = useCallback(
     async (files: FileList | null) => {
@@ -706,10 +734,10 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
       }
     }
     createRunMutation.mutate(
-      { profile_key: profileKey, documents },
+      { profile_key: profileKey, documents, llm_mode: llmMode },
       { onSuccess: (run) => setRunId(run.id) },
     );
-  }, [canStart, createRunMutation, docIds, profileKey, roles, setRunId]);
+  }, [canStart, createRunMutation, docIds, llmMode, profileKey, roles, setRunId]);
 
   const runError = createRunMutation.error as { response?: { data?: { error?: string } } } | null;
 
@@ -745,7 +773,29 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 py-6 md:px-8">
           <p className="text-sm text-text-secondary">{localize('com_docvalidator_intro')}</p>
 
-          <Panel>
+          <Panel
+            className={cn(dragActive && 'border-accent-primary ring-1 ring-accent-primary')}
+            onDragEnter={(event) => {
+              event.preventDefault();
+              setDragActive(true);
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+            }}
+            onDragLeave={(event) => {
+              /* dragleave fires when crossing into a child element: only clear
+                 once the pointer actually left the panel. */
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                return;
+              }
+              setDragActive(false);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragActive(false);
+              void handleFiles(event.dataTransfer.files);
+            }}
+          >
             <SectionTitle>{localize('com_docvalidator_documents')}</SectionTitle>
             <input
               ref={fileInputRef}
@@ -770,6 +820,9 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
                 )}
                 {localize('com_docvalidator_upload')}
               </Button>
+              <span className="text-xs text-text-muted">
+                {localize('com_docvalidator_drop_hint')}
+              </span>
               {docIds.length > 0 && (
                 <Button
                   type="button"
@@ -876,60 +929,77 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
             </Panel>
           )}
 
-          <Panel>
-            <SectionTitle>{localize('com_docvalidator_start')}</SectionTitle>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <Label htmlFor="dv-profile">{localize('com_docvalidator_profile')}</Label>
-                <select
-                  id="dv-profile"
-                  className="h-9 w-full rounded-md border border-border-medium bg-surface-primary px-2 text-sm text-text-primary"
-                  value={profileKey}
-                  onChange={(event) => {
-                    setRoles({});
-                    setProfileKey(event.target.value);
-                  }}
+          {/* Without documents the profile picker and start button are dead UI. */}
+          {docIds.length > 0 && (
+            <Panel>
+              <SectionTitle>{localize('com_docvalidator_start')}</SectionTitle>
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <Label htmlFor="dv-profile">{localize('com_docvalidator_profile')}</Label>
+                  <select
+                    id="dv-profile"
+                    className="h-9 w-full rounded-md border border-border-medium bg-surface-primary px-2 text-sm text-text-primary"
+                    value={profileKey}
+                    onChange={(event) => {
+                      setRoles({});
+                      setProfileKey(event.target.value);
+                    }}
+                  >
+                    <option value="">{localize('com_docvalidator_profile_placeholder')}</option>
+                    {profiles.map((profile) => (
+                      <option key={profile.key} value={profile.key}>
+                        {profile.name}
+                        {profile.criteria_count != null ? ` · ${profile.criteria_count}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Button
+                  type="button"
+                  variant="submit"
+                  size="sm"
+                  disabled={!canStart}
+                  onClick={startValidation}
                 >
-                  <option value="">{localize('com_docvalidator_profile_placeholder')}</option>
-                  {profiles.map((profile) => (
-                    <option key={profile.key} value={profile.key}>
-                      {profile.name}
-                      {profile.criteria_count != null ? ` · ${profile.criteria_count}` : ''}
-                    </option>
-                  ))}
-                </select>
+                  {createRunMutation.isLoading ? (
+                    <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <CheckCircle2 className="mr-1.5 size-4" aria-hidden="true" />
+                  )}
+                  {localize('com_docvalidator_start_action')}
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="submit"
-                size="sm"
-                disabled={!canStart}
-                onClick={startValidation}
-              >
-                {createRunMutation.isLoading ? (
-                  <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <CheckCircle2 className="mr-1.5 size-4" aria-hidden="true" />
-                )}
-                {localize('com_docvalidator_start_action')}
-              </Button>
-            </div>
-            {runError?.response?.data?.error && (
-              <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
-                <AlertCircle className="size-4" aria-hidden="true" />
-                {runError.response.data.error}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <Label htmlFor="dv-deep-mode">{localize('com_docvalidator_deep_mode')}</Label>
+                  <span className="text-xs text-text-muted">
+                    {localize('com_docvalidator_deep_mode_hint')}
+                  </span>
+                </div>
+                <Switch
+                  id="dv-deep-mode"
+                  checked={llmMode === 'reasoning'}
+                  onCheckedChange={(checked) => setLlmMode(checked ? 'reasoning' : 'no_thinking')}
+                  aria-label={localize('com_docvalidator_deep_mode')}
+                />
+              </div>
+              {runError?.response?.data?.error && (
+                <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
+                  <AlertCircle className="size-4" aria-hidden="true" />
+                  {runError.response.data.error}
+                </p>
+              )}
+              {packageBlocked && (
+                <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
+                  <AlertCircle className="size-4 flex-shrink-0" aria-hidden="true" />
+                  {localize('com_docvalidator_start_blocked_incomplete')}
+                </p>
+              )}
+              <p className="mt-2 text-xs text-text-muted">
+                {localize('com_docvalidator_start_hint')}
               </p>
-            )}
-            {docIds.length > 0 && packageBlocked && (
-              <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
-                <AlertCircle className="size-4 flex-shrink-0" aria-hidden="true" />
-                {localize('com_docvalidator_start_blocked_incomplete')}
-              </p>
-            )}
-            <p className="mt-2 text-xs text-text-muted">
-              {localize('com_docvalidator_start_hint')}
-            </p>
-          </Panel>
+            </Panel>
+          )}
 
           {selectedProfile && (
             <Panel>
