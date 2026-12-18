@@ -8,13 +8,13 @@ import { logger, getTenantId } from '@librechat/data-schemas';
  * also enforced here: a resource is claimable only by the user whose upload or
  * run-creation returned it, and every later access must match a claim.
  */
-export type DocvalidatorResourceKind = 'document' | 'run';
+export type DocvalidatorResourceKind = 'document' | 'run' | 'correction';
 
 const ownershipSchema = new mongoose.Schema(
   {
     tenantId: { type: String },
     user: { type: String, required: true },
-    kind: { type: String, enum: ['document', 'run'], required: true },
+    kind: { type: String, enum: ['document', 'run', 'correction'], required: true },
     resourceId: { type: Number, required: true },
   },
   { timestamps: true },

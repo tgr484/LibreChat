@@ -5,6 +5,11 @@ import type { AxiosInstance } from 'axios';
 import type {
   DocvalidatorAskAnswer,
   DocvalidatorAskPayload,
+  DocvalidatorCorrectionCreatePayload,
+  DocvalidatorCorrectionExportResult,
+  DocvalidatorCorrectionItem,
+  DocvalidatorCorrectionReport,
+  DocvalidatorCorrectionRun,
   DocvalidatorCriteriaGroup,
   DocvalidatorDocument,
   DocvalidatorPackagePreview,
@@ -40,6 +45,20 @@ export interface DocvalidatorClient {
   cancelRun(runId: number): Promise<DocvalidatorRun>;
   askRun(runId: number, payload: DocvalidatorAskPayload): Promise<DocvalidatorAskAnswer>;
   packagePreview(payload: DocvalidatorPackagePreviewPayload): Promise<DocvalidatorPackagePreview>;
+  createCorrectionRun(
+    payload: DocvalidatorCorrectionCreatePayload,
+  ): Promise<DocvalidatorCorrectionRun>;
+  getCorrectionRun(runId: number): Promise<DocvalidatorCorrectionRun>;
+  cancelCorrectionRun(runId: number): Promise<DocvalidatorCorrectionRun>;
+  getCorrectionReport(runId: number): Promise<DocvalidatorCorrectionReport>;
+  patchCorrectionItem(
+    itemId: number,
+    payload: { state: 'accepted' | 'rejected' },
+  ): Promise<DocvalidatorCorrectionItem>;
+  exportCorrectionDocument(
+    runId: number,
+    documentId: number,
+  ): Promise<DocvalidatorCorrectionExportResult>;
 }
 
 export interface DocvalidatorClientParams {
@@ -83,7 +102,7 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
   async function request<TResponse>(options: {
     route: string;
     url: string;
-    method: 'get' | 'post';
+    method: 'get' | 'post' | 'patch';
     data?: unknown;
     headers?: Record<string, string>;
     /** Overrides the instance timeout for this call only (undefined keeps the default). */
@@ -203,5 +222,87 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
         method: 'post',
         data: payload,
       }),
+
+    createCorrectionRun: (payload) =>
+      request<DocvalidatorCorrectionRun>({
+        route: '/api/correction-runs',
+        url: '/api/correction-runs',
+        method: 'post',
+        data: payload,
+      }),
+
+    getCorrectionRun: (runId) =>
+      request<DocvalidatorCorrectionRun>({
+        route: '/api/correction-runs/{id}',
+        url: `/api/correction-runs/${runId}`,
+        method: 'get',
+      }),
+
+    cancelCorrectionRun: (runId) =>
+      request<DocvalidatorCorrectionRun>({
+        route: '/api/correction-runs/{id}/cancel',
+        url: `/api/correction-runs/${runId}/cancel`,
+        method: 'post',
+      }),
+
+    getCorrectionReport: (runId) =>
+      request<DocvalidatorCorrectionReport>({
+        route: '/api/correction-runs/{id}/report',
+        url: `/api/correction-runs/${runId}/report`,
+        method: 'get',
+      }),
+
+    patchCorrectionItem: (itemId, payload) =>
+      request<DocvalidatorCorrectionItem>({
+        route: '/api/correction-items/{id}',
+        url: `/api/correction-items/${itemId}`,
+        method: 'patch',
+        data: payload,
+      }),
+
+    /**
+     * The export is a file attachment (text/markdown + Content-Disposition), so it
+     * must bypass the JSON helper: fetch the bytes as-is and forward the headers.
+     * A non-2xx body is FastAPI's JSON `{ detail }` — decode it for the error.
+     */
+    exportCorrectionDocument: async (runId, documentId) => {
+      const route = '/api/correction-runs/{id}/documents/{docId}/export';
+      const url = `/api/correction-runs/${runId}/documents/${documentId}/export`;
+      const startedAt = Date.now();
+      let response;
+      try {
+        response = await http.request({ url, method: 'get', responseType: 'arraybuffer' });
+      } catch (error) {
+        logger.warn(
+          `[docvalidator] ldap=${ldapId} route=${route} transport=${(error as Error).message}`,
+        );
+        throw new DocvalidatorError('DocValidator is unreachable');
+      }
+      logger.info(
+        `[docvalidator] ldap=${ldapId} route=${route} status=${response.status} ms=${Date.now() - startedAt}`,
+      );
+      const headers = (response.headers ?? {}) as Record<string, unknown>;
+      if (response.status >= 200 && response.status < 300) {
+        return {
+          body: Buffer.from(response.data),
+          contentType: String(headers['content-type'] ?? 'text/markdown; charset=utf-8'),
+          disposition:
+            headers['content-disposition'] != null
+              ? String(headers['content-disposition'])
+              : undefined,
+        };
+      }
+      let detailPayload: unknown;
+      try {
+        detailPayload = JSON.parse(Buffer.from(response.data).toString('utf8'));
+      } catch {
+        detailPayload = undefined;
+      }
+      const detail = detailOf(detailPayload);
+      throw new DocvalidatorError(
+        detail ? `DocValidator ${response.status}: ${detail}` : `DocValidator ${response.status}`,
+        response.status,
+      );
+    },
   };
 }

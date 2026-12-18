@@ -18,6 +18,7 @@ import {
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
   ExternalLink,
   FileText,
   ListChecks,
@@ -25,23 +26,30 @@ import {
   MessageSquare,
   RotateCcw,
   Send,
+  Sparkles,
   Square,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import type { DvAskTurn, DvProfile, DvProfileRole, DvRun } from './types';
+import type { DvAskTurn, DvCorrectionItem, DvProfile, DvProfileRole, DvRun } from './types';
 import type { TranslationKeys } from '~/hooks';
 import {
+  fetchDvCorrectionExportBlob,
   isBusy,
   useAskDvRunMutation,
+  useCancelDvCorrectionMutation,
   useCancelDvRunMutation,
+  useCreateDvCorrectionMutation,
   useCreateDvRunMutation,
+  useDvCorrectionReportQuery,
+  useDvCorrectionRunQuery,
   useDvCriteriaGroupQuery,
   useDvDocumentQuery,
   useDvPackagePreviewQuery,
   useDvProfilesQuery,
   useDvRunQuery,
+  usePatchDvCorrectionItemMutation,
   useUploadDvDocumentMutation,
 } from './api';
 import { useAuthContext, useDocumentTitle, useLocalize } from '~/hooks';
@@ -79,6 +87,34 @@ const VERDICT_KEYS: Record<string, TranslationKeys> = {
 /* Statuses the backend has settled: 'pending' rows are pre-inserted at run
    creation and 'running' is still in flight, so neither counts as progress. */
 const DECIDED_STATUSES = new Set(['pass', 'fail', 'error']);
+
+const CORRECTION_CATEGORY_KEYS: Record<string, TranslationKeys> = {
+  spelling: 'com_docvalidator_corr_cat_spelling',
+  punctuation: 'com_docvalidator_corr_cat_punctuation',
+  logic: 'com_docvalidator_corr_cat_logic',
+};
+
+const CORRECTION_LOGIC_KEYS: Record<string, TranslationKeys> = {
+  pending: 'com_docvalidator_corr_logic_pending',
+  running: 'com_docvalidator_corr_logic_pending',
+  done: 'com_docvalidator_corr_logic_done',
+  truncated: 'com_docvalidator_corr_logic_truncated',
+  error: 'com_docvalidator_corr_logic_error',
+  skipped: 'com_docvalidator_corr_logic_skipped',
+};
+
+const CORRECTION_STATE_KEYS: Record<string, TranslationKeys> = {
+  accepted: 'com_docvalidator_corr_state_accepted',
+  rejected: 'com_docvalidator_corr_state_rejected',
+};
+
+const CORRECTION_CATEGORIES = ['spelling', 'punctuation', 'logic'] as const;
+
+/** Mirrors the service's `export_filename` (Path(...).stem + "_fixed.md"). */
+function correctionExportName(originalFilename?: string): string {
+  const base = (originalFilename || 'document').replace(/\.[^./\\]+$/, '');
+  return `${base}_fixed.md`;
+}
 
 function Panel({
   children,
@@ -508,6 +544,391 @@ function QaPanel({ runId, userId }: { runId: number; userId: string }) {
   );
 }
 
+function CorrectionPanel({
+  userId,
+  llmMode,
+  readyDocs,
+}: {
+  userId: string;
+  llmMode: 'reasoning' | 'no_thinking';
+  readyDocs: Array<{ id: number; filename: string }>;
+}) {
+  const localize = useLocalize();
+  const state = useAtomValue(dvStateFamily(userId));
+  const [corrRunId, setCorrRunId] = useAtom(state.corrRunId);
+  const [categories, setCategories] = useState<
+    Record<(typeof CORRECTION_CATEGORIES)[number], boolean>
+  >({
+    spelling: true,
+    punctuation: true,
+    logic: true,
+  });
+  const [acceptingAll, setAcceptingAll] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const createMutation = useCreateDvCorrectionMutation();
+  const runQuery = useDvCorrectionRunQuery(corrRunId ?? 0, { enabled: corrRunId != null });
+  const cancelMutation = useCancelDvCorrectionMutation();
+  const patchMutation = usePatchDvCorrectionItemMutation();
+
+  const run = runQuery.data;
+  const busy = isBusy(run?.status);
+  const finished = run != null && !busy;
+  const completed = run?.status === 'completed';
+  const reportQuery = useDvCorrectionReportQuery(corrRunId ?? 0, completed);
+
+  const selectedCategories = CORRECTION_CATEGORIES.filter((category) => categories[category]);
+  const canStart =
+    readyDocs.length > 0 && selectedCategories.length > 0 && !createMutation.isLoading && !busy;
+
+  const startCorrection = useCallback(() => {
+    if (!canStart) {
+      return;
+    }
+    createMutation.mutate(
+      {
+        document_ids: readyDocs.map((doc) => doc.id),
+        categories: selectedCategories,
+        llm_mode: llmMode,
+      },
+      { onSuccess: (created) => setCorrRunId(created.id) },
+    );
+  }, [canStart, createMutation, llmMode, readyDocs, selectedCategories, setCorrRunId]);
+
+  const documents = run?.documents ?? [];
+  const items = run?.items ?? [];
+  const totalUnits = documents.reduce((sum, doc) => sum + (doc.units_total || 0), 0);
+  const doneUnits = documents.reduce((sum, doc) => sum + (doc.units_done || 0), 0);
+  const pendingVerified = items.filter((item) => item.verified && item.state === 'pending');
+
+  const acceptAll = useCallback(async () => {
+    setAcceptingAll(true);
+    for (const item of pendingVerified) {
+      try {
+        await patchMutation.mutateAsync({
+          runId: corrRunId as number,
+          itemId: item.id,
+          state: 'accepted',
+        });
+      } catch {
+        break;
+      }
+    }
+    setAcceptingAll(false);
+  }, [corrRunId, patchMutation, pendingVerified]);
+
+  const exportDocument = useCallback(
+    async (documentId: number, originalFilename?: string) => {
+      if (corrRunId == null) {
+        return;
+      }
+      setExportError(null);
+      try {
+        const blob = await fetchDvCorrectionExportBlob(corrRunId, documentId);
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = correctionExportName(originalFilename);
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {
+        setExportError(localize('com_docvalidator_status_error'));
+      }
+    },
+    [corrRunId, localize],
+  );
+
+  const createError = createMutation.error as { response?: { data?: { error?: string } } } | null;
+  const patchError = patchMutation.error as { response?: { data?: { error?: string } } } | null;
+  const cancelError = cancelMutation.error as { response?: { data?: { error?: string } } } | null;
+
+  return (
+    <Panel>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <SectionTitle>{localize('com_docvalidator_corr_title')}</SectionTitle>
+        <div className="flex flex-wrap items-center gap-3">
+          {run != null && <StatusBadge status={run.status} />}
+          {busy && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={cancelMutation.isLoading || run?.status === 'cancelling'}
+              onClick={() => cancelMutation.mutate(corrRunId as number)}
+              data-testid="docvalidator-corr-stop"
+            >
+              {cancelMutation.isLoading ? (
+                <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Square className="mr-1.5 size-4" aria-hidden="true" />
+              )}
+              {localize('com_docvalidator_stop')}
+            </Button>
+          )}
+        </div>
+      </div>
+      <p className="mb-4 text-sm text-text-secondary">{localize('com_docvalidator_corr_intro')}</p>
+
+      <div className="mb-4 flex flex-col gap-2">
+        <span className="text-xs text-text-secondary">
+          {localize('com_docvalidator_corr_categories')}
+        </span>
+        <div className="flex flex-wrap items-center gap-4">
+          {CORRECTION_CATEGORIES.map((category) => (
+            <label key={category} className="flex items-center gap-2 text-sm text-text-primary">
+              <input
+                type="checkbox"
+                className="size-4 rounded border-border-medium"
+                checked={categories[category]}
+                disabled={busy}
+                onChange={() => setCategories((prev) => ({ ...prev, [category]: !prev[category] }))}
+              />
+              {localize(CORRECTION_CATEGORY_KEYS[category])}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <Button
+        type="button"
+        variant="submit"
+        size="sm"
+        disabled={!canStart}
+        onClick={startCorrection}
+        data-testid="docvalidator-corr-start"
+      >
+        {createMutation.isLoading ? (
+          <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <Sparkles className="mr-1.5 size-4" aria-hidden="true" />
+        )}
+        {localize('com_docvalidator_corr_start')}
+      </Button>
+
+      {createError?.response?.data?.error && (
+        <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
+          <AlertCircle className="size-4" aria-hidden="true" />
+          {createError.response.data.error}
+        </p>
+      )}
+      {cancelError?.response?.data?.error && (
+        <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
+          <AlertCircle className="size-4" aria-hidden="true" />
+          {cancelError.response.data.error}
+        </p>
+      )}
+
+      {busy && (
+        <div className="mt-4 flex flex-col gap-2" data-testid="docvalidator-corr-progress">
+          <div className="flex items-center gap-2 text-sm text-text-secondary">
+            <Spinner className="size-3.5" />
+            {localize('com_docvalidator_corr_progress', { done: doneUnits, total: totalUnits })}
+          </div>
+          <ul className="flex flex-col gap-1">
+            {documents.map((doc) => (
+              <li key={doc.document_id} className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="min-w-0 truncate text-text-primary">
+                  {doc.original_filename ?? `#${doc.document_id}`}
+                </span>
+                <span className="text-text-muted">
+                  {doc.units_done}/{doc.units_total}
+                </span>
+                {CORRECTION_LOGIC_KEYS[doc.logic_status] && (
+                  <span className="text-text-secondary">
+                    {localize(CORRECTION_LOGIC_KEYS[doc.logic_status])}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {finished && items.length === 0 && (
+        <p className="mt-4 text-sm text-text-secondary">
+          {localize('com_docvalidator_corr_items_empty')}
+        </p>
+      )}
+
+      {finished && items.length > 0 && (
+        <div className="mt-4 flex flex-col gap-3">
+          {pendingVerified.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={acceptingAll || patchMutation.isLoading}
+              onClick={() => void acceptAll()}
+              data-testid="docvalidator-corr-accept-all"
+            >
+              {acceptingAll ? (
+                <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="mr-1.5 size-4" aria-hidden="true" />
+              )}
+              {localize('com_docvalidator_corr_accept_all')}
+            </Button>
+          )}
+          {patchError?.response?.data?.error && (
+            <p className="inline-flex items-center gap-1.5 text-sm text-status-error">
+              <AlertCircle className="size-4" aria-hidden="true" />
+              {patchError.response.data.error}
+            </p>
+          )}
+          <ul className="flex flex-col gap-3">
+            {items.map((item) => (
+              <CorrectionItemCard
+                key={item.id}
+                item={item}
+                busy={patchMutation.isLoading}
+                onAccept={() =>
+                  patchMutation.mutate({
+                    runId: corrRunId as number,
+                    itemId: item.id,
+                    state: 'accepted',
+                  })
+                }
+                onReject={() =>
+                  patchMutation.mutate({
+                    runId: corrRunId as number,
+                    itemId: item.id,
+                    state: 'rejected',
+                  })
+                }
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {finished && documents.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {documents.map((doc) => (
+            <Button
+              key={doc.document_id}
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void exportDocument(doc.document_id, doc.original_filename)}
+              data-testid={`docvalidator-corr-export-${doc.document_id}`}
+            >
+              <Download className="mr-1.5 size-4" aria-hidden="true" />
+              {localize('com_docvalidator_corr_export', {
+                filename: doc.original_filename ?? `#${doc.document_id}`,
+              })}
+            </Button>
+          ))}
+        </div>
+      )}
+      {exportError && (
+        <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
+          <AlertCircle className="size-4" aria-hidden="true" />
+          {exportError}
+        </p>
+      )}
+
+      {completed && reportQuery.data?.report_markdown && (
+        <div className="mt-4">
+          <SectionTitle>{localize('com_docvalidator_corr_report_title')}</SectionTitle>
+          <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border-light bg-surface-secondary p-3 text-xs text-text-primary">
+            {reportQuery.data.report_markdown}
+          </pre>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function CorrectionItemCard({
+  item,
+  busy,
+  onAccept,
+  onReject,
+}: {
+  item: DvCorrectionItem;
+  busy: boolean;
+  onAccept: () => void;
+  onReject: () => void;
+}) {
+  const localize = useLocalize();
+  const isPending = item.state === 'pending';
+  const verified = !!item.verified;
+  const categoryKey = CORRECTION_CATEGORY_KEYS[item.category];
+  return (
+    <li className="flex flex-col gap-2 rounded-md border border-border-light bg-surface-primary p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-full border border-border-light px-2 py-0.5 text-[11px] text-text-secondary">
+          {categoryKey ? localize(categoryKey) : item.category}
+        </span>
+        {item.unit_no > 0 && (
+          <span className="text-[11px] tabular-nums text-text-muted">#{item.unit_no}</span>
+        )}
+        <span className={cn('text-[11px]', verified ? 'text-status-success' : 'text-status-error')}>
+          {localize(
+            verified ? 'com_docvalidator_corr_verified' : 'com_docvalidator_corr_unverified',
+          )}
+        </span>
+        {!isPending && (
+          <span className="ml-auto text-[11px] text-text-secondary">
+            {CORRECTION_STATE_KEYS[item.state]
+              ? localize(CORRECTION_STATE_KEYS[item.state])
+              : item.state}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-col gap-1 text-sm">
+        <div className="flex items-baseline gap-2">
+          <span className="w-12 flex-shrink-0 text-xs text-text-muted">
+            {localize('com_docvalidator_corr_before')}
+          </span>
+          <span className="min-w-0 break-words font-mono text-text-secondary line-through">
+            {item.before}
+          </span>
+        </div>
+        <div className="flex items-baseline gap-2">
+          <span className="w-12 flex-shrink-0 text-xs text-text-muted">
+            {localize('com_docvalidator_corr_after')}
+          </span>
+          <span className="min-w-0 break-words font-mono text-text-primary">
+            {item.after || '∅'}
+          </span>
+        </div>
+        {item.comment && (
+          <p className="mt-1 pl-14 text-xs italic text-text-secondary">{item.comment}</p>
+        )}
+      </div>
+      {isPending && (
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="submit"
+            size="sm"
+            disabled={!verified || busy}
+            onClick={onAccept}
+            data-testid={`docvalidator-corr-item-${item.id}-accept`}
+          >
+            <CheckCircle2 className="mr-1.5 size-4" aria-hidden="true" />
+            {localize('com_docvalidator_corr_accept')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={onReject}
+            data-testid={`docvalidator-corr-item-${item.id}-reject`}
+          >
+            <X className="mr-1.5 size-4" aria-hidden="true" />
+            {localize('com_docvalidator_corr_reject')}
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
 export default function DocValidatorView() {
   const { user } = useAuthContext();
   return user?.id ? <DocValidatorWorkspace key={user.id} userId={user.id} /> : null;
@@ -707,6 +1128,16 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
     return docIds.every(
       (id) => docs.find((doc) => doc.document_id === id)?.conversion_status === 'done',
     );
+  }, [docIds, preview]);
+
+  /* Correction mode runs over documents the recognition pipeline finished —
+     the same readiness the document rows show (package preview status). */
+  const readyDocs = useMemo(() => {
+    const docs = preview?.documents ?? [];
+    return docIds
+      .map((id) => docs.find((doc) => doc.document_id === id))
+      .filter((doc): doc is NonNullable<typeof doc> => !!doc && doc.conversion_status === 'done')
+      .map((doc) => ({ id: doc.document_id, filename: doc.filename }));
   }, [docIds, preview]);
 
   const packageBlocked = !allDocumentsDone || missingRoles.length > 0;
@@ -999,6 +1430,10 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
                 {localize('com_docvalidator_start_hint')}
               </p>
             </Panel>
+          )}
+
+          {readyDocs.length > 0 && (
+            <CorrectionPanel userId={userId} llmMode={llmMode} readyDocs={readyDocs} />
           )}
 
           {selectedProfile && (

@@ -120,3 +120,53 @@ export interface DvPackagePreview {
   documents: DvPreviewDocument[];
   auto_coverage: { covered: string[]; missing: string[] };
 }
+
+/** Режим «Исправление ошибок»: SQLite отдаёт `verified` числом (0/1). */
+export interface DvCorrectionItem {
+  id: number;
+  run_id: number;
+  document_id: number;
+  unit_no: number;
+  category: string;
+  before: string;
+  after: string;
+  comment?: string | null;
+  verified: number;
+  state: string;
+}
+
+export interface DvCorrectionRunDocument {
+  document_id: number;
+  status: string;
+  units_total: number;
+  units_done: number;
+  logic_status: string;
+  error?: string | null;
+  original_filename?: string;
+  file_type?: string;
+  page_unit?: string | null;
+  page_count?: number | null;
+}
+
+export interface DvCorrectionRunDetail {
+  id: number;
+  status: string;
+  categories?: string | null;
+  llm_mode?: string | null;
+  llm_model?: string | null;
+  documents?: DvCorrectionRunDocument[];
+  items?: DvCorrectionItem[];
+}
+
+export interface DvCorrectionCreatePayload {
+  document_ids: number[];
+  categories?: string[] | null;
+  llm_mode?: string;
+  llm_model?: string | null;
+}
+
+export interface DvCorrectionReport {
+  run_id: number;
+  status: string;
+  report_markdown: string;
+}

@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import type {
   DocvalidatorAskPayload,
   DocvalidatorAskTurn,
+  DocvalidatorCorrectionCreatePayload,
   DocvalidatorPackagePreviewPayload,
   DocvalidatorRunCreatePayload,
 } from './types';
@@ -439,5 +440,186 @@ export async function askDocvalidatorRunHandler(
     return res.status(200).json(await opened.client.askRun(runId, validated.payload));
   } catch (error) {
     return sendFailure(res, failureFrom(error, 'ask run'));
+  }
+}
+
+/** `POST /api/docvalidator/correction-runs` — start a correction run. */
+export async function createDocvalidatorCorrectionRunHandler(
+  req: ServerRequest & { body?: DocvalidatorCorrectionCreatePayload },
+  res: Response,
+): Promise<Response> {
+  const payload = req.body;
+  const validIds =
+    Array.isArray(payload?.document_ids) &&
+    payload.document_ids.length > 0 &&
+    payload.document_ids.every(isResourceId);
+  if (!validIds) {
+    return res
+      .status(400)
+      .json({ error: 'a non-empty document_ids array of positive integers is required' });
+  }
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
+  }
+  const denied = await assertOwned(opened.ldapId, 'document', payload.document_ids);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    const result = await opened.client.createCorrectionRun({
+      document_ids: payload.document_ids,
+      categories: payload.categories ?? null,
+      llm_mode: payload.llm_mode,
+      llm_model: payload.llm_model,
+    });
+    if (!isResourceId(result?.id)) {
+      throw new DocvalidatorError('Correction run response is missing a valid run ID');
+    }
+    const claimed = await claim(opened.ldapId, 'correction', [result.id]);
+    if (claimed) {
+      return sendFailure(res, claimed);
+    }
+    return res.status(202).json(result);
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'create correction run'));
+  }
+}
+
+/** `GET /api/docvalidator/correction-runs/:id` — poll a correction run (docs + items). */
+export async function getDocvalidatorCorrectionRunHandler(
+  req: ServerRequest & { params: { id?: string } },
+  res: Response,
+): Promise<Response> {
+  const runId = Number(req.params.id);
+  if (!isResourceId(runId)) {
+    return res.status(400).json({ error: 'Bad run id' });
+  }
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
+  }
+  const denied = await assertOwned(opened.ldapId, 'correction', [runId]);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    return res.status(200).json(await opened.client.getCorrectionRun(runId));
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, `correction run ${runId}`));
+  }
+}
+
+/** `POST /api/docvalidator/correction-runs/:id/cancel` — stop a live correction run. */
+export async function cancelDocvalidatorCorrectionRunHandler(
+  req: ServerRequest & { params: { id?: string } },
+  res: Response,
+): Promise<Response> {
+  const runId = Number(req.params.id);
+  if (!isResourceId(runId)) {
+    return res.status(400).json({ error: 'Bad run id' });
+  }
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
+  }
+  const denied = await assertOwned(opened.ldapId, 'correction', [runId]);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    return res.status(200).json(await opened.client.cancelCorrectionRun(runId));
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'cancel correction run'));
+  }
+}
+
+/** `GET /api/docvalidator/correction-runs/:id/report` — the markdown summary. */
+export async function getDocvalidatorCorrectionReportHandler(
+  req: ServerRequest & { params: { id?: string } },
+  res: Response,
+): Promise<Response> {
+  const runId = Number(req.params.id);
+  if (!isResourceId(runId)) {
+    return res.status(400).json({ error: 'Bad run id' });
+  }
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
+  }
+  const denied = await assertOwned(opened.ldapId, 'correction', [runId]);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    return res.status(200).json(await opened.client.getCorrectionReport(runId));
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'correction report'));
+  }
+}
+
+/**
+ * `GET /api/docvalidator/correction-runs/:id/documents/:docId/export` — the fixed
+ * Markdown attachment. The bytes and the Content-Disposition are forwarded as-is;
+ * the body is never parsed as JSON.
+ */
+export async function exportDocvalidatorCorrectionDocumentHandler(
+  req: ServerRequest & { params: { id?: string; docId?: string } },
+  res: Response,
+): Promise<Response> {
+  const runId = Number(req.params.id);
+  const documentId = Number(req.params.docId);
+  if (!isResourceId(runId) || !isResourceId(documentId)) {
+    return res.status(400).json({ error: 'Bad run or document id' });
+  }
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
+  }
+  const denied = await assertOwned(opened.ldapId, 'correction', [runId]);
+  if (denied) {
+    return sendFailure(res, denied);
+  }
+  try {
+    const file = await opened.client.exportCorrectionDocument(runId, documentId);
+    res.setHeader('Content-Type', file.contentType);
+    if (file.disposition) {
+      res.setHeader('Content-Disposition', file.disposition);
+    }
+    return res.status(200).end(file.body);
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'correction export'));
+  }
+}
+
+/**
+ * `PATCH /api/docvalidator/correction-items/:id` — accept/reject one suggestion.
+ * No local ledger: an item has no run prefix in its URL, and the service already
+ * scopes it by `X-LibreChat-User` (a foreign item answers 404), so the identity
+ * forwarded here is the authoritative gate.
+ */
+export async function patchDocvalidatorCorrectionItemHandler(
+  req: ServerRequest & {
+    params: { id?: string };
+    body?: { state?: 'accepted' | 'rejected' };
+  },
+  res: Response,
+): Promise<Response> {
+  const itemId = Number(req.params.id);
+  if (!isResourceId(itemId)) {
+    return res.status(400).json({ error: 'Bad item id' });
+  }
+  const state = req.body?.state;
+  if (state !== 'accepted' && state !== 'rejected') {
+    return res.status(400).json({ error: "state must be 'accepted' or 'rejected'" });
+  }
+  const opened = openDocvalidator(req);
+  if (!opened.ok) {
+    return sendFailure(res, opened);
+  }
+  try {
+    return res.status(200).json(await opened.client.patchCorrectionItem(itemId, { state }));
+  } catch (error) {
+    return sendFailure(res, failureFrom(error, 'patch correction item'));
   }
 }

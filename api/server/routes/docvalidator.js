@@ -11,6 +11,12 @@ const {
   cancelDocvalidatorRunHandler,
   askDocvalidatorRunHandler,
   previewDocvalidatorPackageHandler,
+  createDocvalidatorCorrectionRunHandler,
+  getDocvalidatorCorrectionRunHandler,
+  cancelDocvalidatorCorrectionRunHandler,
+  getDocvalidatorCorrectionReportHandler,
+  exportDocvalidatorCorrectionDocumentHandler,
+  patchDocvalidatorCorrectionItemHandler,
 } = require('@librechat/api');
 const { requireJwtAuth, checkBan, configMiddleware } = require('~/server/middleware');
 
@@ -104,5 +110,44 @@ router.post('/validation-runs/:id/cancel', cancelDocvalidatorRunHandler);
  * @route POST /api/docvalidator/validation-runs/:id/ask
  */
 router.post('/validation-runs/:id/ask', askDocvalidatorRunHandler);
+
+/**
+ * Starts a correction run ("Исправление ошибок") over ready documents.
+ * @route POST /api/docvalidator/correction-runs
+ */
+router.post('/correction-runs', createDocvalidatorCorrectionRunHandler);
+
+/**
+ * Polls a correction run: status, per-document progress and suggestions.
+ * @route GET /api/docvalidator/correction-runs/:id
+ */
+router.get('/correction-runs/:id', getDocvalidatorCorrectionRunHandler);
+
+/**
+ * Cancels a running correction run.
+ * @route POST /api/docvalidator/correction-runs/:id/cancel
+ */
+router.post('/correction-runs/:id/cancel', cancelDocvalidatorCorrectionRunHandler);
+
+/**
+ * The markdown summary of a finished correction run.
+ * @route GET /api/docvalidator/correction-runs/:id/report
+ */
+router.get('/correction-runs/:id/report', getDocvalidatorCorrectionReportHandler);
+
+/**
+ * Downloads the fixed Markdown for one document (a file attachment, streamed).
+ * @route GET /api/docvalidator/correction-runs/:id/documents/:docId/export
+ */
+router.get(
+  '/correction-runs/:id/documents/:docId/export',
+  exportDocvalidatorCorrectionDocumentHandler,
+);
+
+/**
+ * Accepts or rejects one correction suggestion (note: not under /correction-runs).
+ * @route PATCH /api/docvalidator/correction-items/:id
+ */
+router.patch('/correction-items/:id', patchDocvalidatorCorrectionItemHandler);
 
 module.exports = router;
