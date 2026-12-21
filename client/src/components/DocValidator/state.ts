@@ -17,6 +17,9 @@ export const dvStateFamily = atomFamily((userId: string) => {
       { getOnInit: true },
     ),
     runId: atomWithStorage<number | null>(`${key}.runId`, null, undefined, { getOnInit: true }),
+    corrRunId: atomWithStorage<number | null>(`${key}.corrRunId`, null, undefined, {
+      getOnInit: true,
+    }),
     qa: atom<{ runId: number | null; messages: DvAskTurn[] }>({ runId: null, messages: [] }),
   });
 });

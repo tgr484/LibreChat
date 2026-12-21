@@ -144,3 +144,67 @@ export interface DocvalidatorAskAnswer {
   run_id: number;
   answer: string;
 }
+
+/**
+ * Режим «Исправление ошибок» (correction runs). SQLite отдаёт `verified` числом
+ * (0/1), а `categories` — JSON-строкой; имена полей остаются snake_case.
+ */
+export interface DocvalidatorCorrectionItem {
+  id: number;
+  run_id: number;
+  document_id: number;
+  unit_no: number;
+  category: string;
+  before: string;
+  after: string;
+  comment?: string | null;
+  verified: number;
+  state: string;
+}
+
+export interface DocvalidatorCorrectionRunDocument {
+  document_id: number;
+  status: string;
+  units_total: number;
+  units_done: number;
+  logic_status: string;
+  error?: string | null;
+  original_filename?: string;
+  file_type?: string;
+  page_unit?: string | null;
+  page_count?: number | null;
+}
+
+export interface DocvalidatorCorrectionRun {
+  id: number;
+  status: string;
+  categories?: string | null;
+  llm_mode?: string | null;
+  llm_model?: string | null;
+  started_by?: number;
+  created_at?: string;
+  documents?: DocvalidatorCorrectionRunDocument[];
+  items?: DocvalidatorCorrectionItem[];
+}
+
+export interface DocvalidatorCorrectionCreatePayload {
+  document_ids: number[];
+  categories?: string[] | null;
+  llm_mode?: string;
+  llm_model?: string | null;
+}
+
+export interface DocvalidatorCorrectionReport {
+  run_id: number;
+  status: string;
+  report_markdown: string;
+}
+
+/** Raw file passthrough for the export route (never parsed as JSON). */
+export interface DocvalidatorCorrectionExportResult {
+  body: Buffer;
+  contentType: string;
+  disposition?: string;
+  /** `X-Corrections-Skipped`: fixes whose text was not found in the original. */
+  skipped?: number;
+}
