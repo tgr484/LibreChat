@@ -17,6 +17,7 @@ import {
 } from '@librechat/client';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -53,6 +54,7 @@ import {
   useUploadDvDocumentMutation,
 } from './api';
 import { useAuthContext, useDocumentTitle, useLocalize } from '~/hooks';
+import CorrectionReportDialog from './CorrectionReportDialog';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import { useGetStartupConfig } from '~/data-provider';
 import { mcpValuesAtomFamily } from '~/store';
@@ -110,7 +112,25 @@ const CORRECTION_STATE_KEYS: Record<string, TranslationKeys> = {
 
 const CORRECTION_CATEGORIES = ['spelling', 'punctuation', 'logic'] as const;
 
-/** Mirrors the service's `export_filename` (Path(...).stem + "_fixed.md"). */
+/* The service's classifier keys get full display names here (`kp` is the work
+   schedule, not "commercial offer"); anything else falls back to the service
+   label. */
+const ROLE_NAME_KEYS: Record<string, TranslationKeys> = {
+  tz: 'com_docvalidator_role_tz',
+  kp: 'com_docvalidator_role_kp',
+  presentation: 'com_docvalidator_role_presentation',
+};
+
+function roleDisplayName(
+  localize: ReturnType<typeof useLocalize>,
+  key: string,
+  label?: string,
+): string {
+  const nameKey = ROLE_NAME_KEYS[key];
+  return nameKey ? localize(nameKey) : label || key;
+}
+
+/** Fallback name when the export sends no Content-Disposition (service md path). */
 function correctionExportName(originalFilename?: string): string {
   const base = (originalFilename || 'document').replace(/\.[^./\\]+$/, '');
   return `${base}_fixed.md`;
@@ -220,7 +240,7 @@ function DocRow({
                     : 'border-transparent bg-surface-tertiary text-text-secondary',
                 )}
               >
-                {item.label || item.key}
+                {roleDisplayName(localize, item.key, item.label)}
                 {item.required ? ' *' : ''}
               </button>
             );
@@ -565,6 +585,8 @@ function CorrectionPanel({
   });
   const [acceptingAll, setAcceptingAll] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportSkipped, setExportSkipped] = useState<number | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const createMutation = useCreateDvCorrectionMutation();
   const runQuery = useDvCorrectionRunQuery(corrRunId ?? 0, { enabled: corrRunId != null });
@@ -623,16 +645,23 @@ function CorrectionPanel({
         return;
       }
       setExportError(null);
+      setExportSkipped(null);
       try {
-        const blob = await fetchDvCorrectionExportBlob(corrRunId, documentId);
+        const { blob, filename, skipped } = await fetchDvCorrectionExportBlob(
+          corrRunId,
+          documentId,
+        );
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
-        anchor.download = correctionExportName(originalFilename);
+        anchor.download = filename || correctionExportName(originalFilename);
         document.body.appendChild(anchor);
         anchor.click();
         anchor.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        if (skipped > 0) {
+          setExportSkipped(skipped);
+        }
       } catch {
         setExportError(localize('com_docvalidator_status_error'));
       }
@@ -828,13 +857,35 @@ function CorrectionPanel({
           {exportError}
         </p>
       )}
+      {exportSkipped != null && (
+        <p
+          className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-warning"
+          data-testid="docvalidator-corr-export-skipped"
+        >
+          <AlertTriangle className="size-4" aria-hidden="true" />
+          {localize('com_docvalidator_corr_export_skipped', { count: exportSkipped })}
+        </p>
+      )}
 
       {completed && reportQuery.data?.report_markdown && (
         <div className="mt-4">
           <SectionTitle>{localize('com_docvalidator_corr_report_title')}</SectionTitle>
-          <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border-light bg-surface-secondary p-3 text-xs text-text-primary">
-            {reportQuery.data.report_markdown}
-          </pre>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setReportOpen(true)}
+            data-testid="docvalidator-corr-open-report"
+          >
+            <FileText className="mr-1.5 size-4" aria-hidden="true" />
+            {localize('com_docvalidator_corr_open_report')}
+          </Button>
+          <CorrectionReportDialog
+            open={reportOpen}
+            onOpenChange={setReportOpen}
+            reportMarkdown={reportQuery.data.report_markdown}
+            items={items}
+          />
         </div>
       )}
     </Panel>
@@ -899,13 +950,22 @@ function CorrectionItemCard({
           <p className="mt-1 pl-14 text-xs italic text-text-secondary">{item.comment}</p>
         )}
       </div>
-      {isPending && (
+      {isPending && !verified && (
+        <p
+          className="inline-flex items-start gap-1.5 text-xs text-status-warning"
+          data-testid={`docvalidator-corr-item-${item.id}-unverified-note`}
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 flex-shrink-0" aria-hidden="true" />
+          {localize('com_docvalidator_corr_unverified_note')}
+        </p>
+      )}
+      {isPending && verified && (
         <div className="flex items-center gap-2">
           <Button
             type="button"
             variant="submit"
             size="sm"
-            disabled={!verified || busy}
+            disabled={busy}
             onClick={onAccept}
             data-testid={`docvalidator-corr-item-${item.id}-accept`}
           >
@@ -1087,13 +1147,17 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
   }, [preview, setRoles]);
 
   const requiredRoles = useMemo<Array<{ key: string; label: string }>>(() => {
+    const withNames = (key: string, label?: string) => ({
+      key,
+      label: roleDisplayName(localize, key, label),
+    });
     if (preview?.required && preview.required.length > 0) {
-      return preview.required;
+      return preview.required.map((role) => withNames(role.key, role.label));
     }
     return (selectedProfile?.roles ?? [])
       .filter((role) => role.required)
-      .map((role) => ({ key: role.key, label: role.label || role.key }));
-  }, [preview, selectedProfile]);
+      .map((role) => withNames(role.key, role.label));
+  }, [localize, preview, selectedProfile]);
 
   /* Coverage is computed locally from the chosen roles, so manual edits reflect
      immediately; the preview only supplies the covering document's filename. */

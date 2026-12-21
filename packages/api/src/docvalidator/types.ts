@@ -205,4 +205,6 @@ export interface DocvalidatorCorrectionExportResult {
   body: Buffer;
   contentType: string;
   disposition?: string;
+  /** `X-Corrections-Skipped`: fixes whose text was not found in the original. */
+  skipped?: number;
 }

@@ -285,18 +285,50 @@ export function useDvCorrectionReportQuery(id: number, completed: boolean) {
   );
 }
 
+export interface DvCorrectionExport {
+  blob: Blob;
+  /** Suggested name from Content-Disposition; undefined when the header is absent. */
+  filename?: string;
+  /** Fixes whose text was not found in the original (X-Corrections-Skipped). */
+  skipped: number;
+}
+
+/** Picks `filename*=UTF-8''…` first (RFC 5987, percent-encoded), then plain `filename="…"`. */
+function parseExportFilename(header: string | null): string | undefined {
+  if (!header) {
+    return undefined;
+  }
+  const extended = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (extended?.[1]) {
+    try {
+      return decodeURIComponent(extended[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      /* malformed percent-encoding: fall through to the plain form */
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain?.[1]?.trim();
+}
+
 /**
- * Downloads the fixed Markdown through the authenticated fetch (the bearer token
- * and refresh are handled by `request`), returning the raw blob for the view to
- * hand to a temporary download link.
+ * Downloads the fixed file (.docx for docx originals, Markdown otherwise) through
+ * the authenticated fetch (the bearer token and refresh are handled by `request`),
+ * returning the blob plus the server-suggested filename and skip count.
  */
 export async function fetchDvCorrectionExportBlob(
   runId: number,
   documentId: number,
-): Promise<Blob> {
+): Promise<DvCorrectionExport> {
   const response = await request.authenticatedFetch(dv.correctionRunExport(runId, documentId));
   if (!response.ok) {
     throw new Error(`export failed with status ${response.status}`);
   }
-  return response.blob();
+  const blob = await response.blob();
+  const skippedHeader = response.headers.get('X-Corrections-Skipped');
+  const skipped = skippedHeader != null ? Number.parseInt(skippedHeader, 10) : 0;
+  return {
+    blob,
+    filename: parseExportFilename(response.headers.get('Content-Disposition')),
+    skipped: Number.isFinite(skipped) ? skipped : 0,
+  };
 }

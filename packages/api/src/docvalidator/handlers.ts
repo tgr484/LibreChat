@@ -586,6 +586,9 @@ export async function exportDocvalidatorCorrectionDocumentHandler(
     if (file.disposition) {
       res.setHeader('Content-Disposition', file.disposition);
     }
+    if (file.skipped != null) {
+      res.setHeader('X-Corrections-Skipped', String(file.skipped));
+    }
     return res.status(200).end(file.body);
   } catch (error) {
     return sendFailure(res, failureFrom(error, 'correction export'));

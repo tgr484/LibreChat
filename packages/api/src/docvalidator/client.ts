@@ -283,6 +283,10 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
       );
       const headers = (response.headers ?? {}) as Record<string, unknown>;
       if (response.status >= 200 && response.status < 300) {
+        const skipped =
+          headers['x-corrections-skipped'] != null
+            ? Number(headers['x-corrections-skipped'])
+            : undefined;
         return {
           body: Buffer.from(response.data),
           contentType: String(headers['content-type'] ?? 'text/markdown; charset=utf-8'),
@@ -290,6 +294,7 @@ export function createDocvalidatorClient(params: DocvalidatorClientParams): Docv
             headers['content-disposition'] != null
               ? String(headers['content-disposition'])
               : undefined,
+          skipped: skipped != null && Number.isFinite(skipped) ? skipped : undefined,
         };
       }
       let detailPayload: unknown;
