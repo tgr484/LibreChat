@@ -65,8 +65,6 @@
   "com_docvalidator_drop_hint": "or drop files here",
   "com_docvalidator_col_num": "№",
   "com_docvalidator_col_item": "Section / Requirement item",
-  "com_docvalidator_col_doc": "Document",
-  "com_docvalidator_col_requirement": "Requirement (summary)",
   "com_docvalidator_col_status": "Compliance status",
   "com_docvalidator_col_comment": "Comment / Findings",
   "com_docvalidator_summary_title": "Summary and recommendations:",

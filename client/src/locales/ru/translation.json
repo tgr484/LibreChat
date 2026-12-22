@@ -65,8 +65,6 @@
   "com_docvalidator_drop_hint": "или перетащите файлы сюда",
   "com_docvalidator_col_num": "№",
   "com_docvalidator_col_item": "Раздел / Пункт требования",
-  "com_docvalidator_col_doc": "Документ",
-  "com_docvalidator_col_requirement": "Требование (суть)",
   "com_docvalidator_col_status": "Статус соответствия",
   "com_docvalidator_col_comment": "Комментарий / Выявленные замечания",
   "com_docvalidator_summary_title": "Резюме и рекомендации по доработке:",

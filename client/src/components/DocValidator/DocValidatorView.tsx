@@ -396,22 +396,16 @@ function RunPanel({
       {results.length > 0 && (
         <div className="flex flex-col gap-4">
           <div className="overflow-x-auto">
-            <table className="w-full table-fixed text-left text-sm">
+            <table className="w-full min-w-[820px] table-fixed text-left text-sm">
               <thead className="border-b border-border-medium text-xs text-text-secondary">
                 <tr>
-                  <th className="w-12 px-2 py-2 font-medium">
+                  <th className="w-14 px-2 py-2 font-medium">
                     {localize('com_docvalidator_col_num')}
                   </th>
-                  <th className="w-[22%] px-2 py-2 font-medium">
+                  <th className="w-[42%] px-2 py-2 font-medium">
                     {localize('com_docvalidator_col_item')}
                   </th>
-                  <th className="w-20 px-2 py-2 font-medium">
-                    {localize('com_docvalidator_col_doc')}
-                  </th>
-                  <th className="w-[22%] px-2 py-2 font-medium">
-                    {localize('com_docvalidator_col_requirement')}
-                  </th>
-                  <th className="w-28 px-2 py-2 font-medium">
+                  <th className="w-32 px-2 py-2 font-medium">
                     {localize('com_docvalidator_col_status')}
                   </th>
                   <th className="px-2 py-2 font-medium">
@@ -424,7 +418,7 @@ function RunPanel({
                   (group, sectionIndex) => (
                     <Fragment key={group.section ?? 'no-section'}>
                       <tr className="bg-surface-secondary" data-testid="docvalidator-section-row">
-                        <td colSpan={6} className="px-2 py-2 font-semibold text-text-primary">
+                        <td colSpan={4} className="px-2 py-2 font-semibold text-text-primary">
                           {sectionIndex + 1}{' '}
                           {group.section ?? localize('com_docvalidator_no_section')}
                         </td>
@@ -435,6 +429,11 @@ function RunPanel({
                         const verdictKey = VERDICT_KEYS[entry.status];
                         const judged =
                           entry.judge_status != null && entry.judge_status !== 'skipped';
+                        const description =
+                          entry.criterion_description &&
+                          entry.criterion_description !== entry.criterion_title
+                            ? entry.criterion_description
+                            : null;
                         return (
                           <tr key={entry.criterion_id}>
                             <td className="px-2 py-3 align-top text-xs tabular-nums text-text-muted">
@@ -442,18 +441,11 @@ function RunPanel({
                             </td>
                             <td className="break-words px-2 py-3 align-top text-text-primary">
                               {entry.criterion_title ?? `#${entry.criterion_id}`}
-                            </td>
-                            <td className="break-words px-2 py-3 align-top">
-                              {entry.doc_role ? (
-                                <span className="inline-block rounded-full border border-border-light px-2 py-0.5 text-[11px] text-text-secondary">
-                                  {roleDisplayName(localize, entry.doc_role)}
-                                </span>
-                              ) : (
-                                <span className="text-text-muted">—</span>
+                              {description && (
+                                <div className="mt-1 text-xs text-text-secondary">
+                                  {description}
+                                </div>
                               )}
-                            </td>
-                            <td className="break-words px-2 py-3 align-top text-text-secondary">
-                              {entry.criterion_description || entry.criterion_title || '—'}
                             </td>
                             <td
                               className={cn(
@@ -1397,7 +1389,7 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
         <h1 className="text-base font-semibold">{localize('com_docvalidator_title')}</h1>
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 py-6 md:px-8">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 md:px-8">
           <p className="text-sm text-text-secondary">{localize('com_docvalidator_intro')}</p>
 
           <Panel
