@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSetRecoilState } from 'recoil';
 import { Constants } from 'librechat-data-provider';
 import { Navigate, useNavigate } from 'react-router-dom';
@@ -12,7 +12,6 @@ import {
   Label,
   Progress,
   Spinner,
-  Switch,
   TextareaAutosize,
 } from '@librechat/client';
 import {
@@ -80,6 +79,7 @@ const STATUS_KEYS: Record<string, TranslationKeys> = {
 
 const VERDICT_KEYS: Record<string, TranslationKeys> = {
   pass: 'com_docvalidator_verdict_pass',
+  partial: 'com_docvalidator_verdict_partial',
   fail: 'com_docvalidator_verdict_fail',
   error: 'com_docvalidator_verdict_error',
   pending: 'com_docvalidator_verdict_pending',
@@ -88,7 +88,7 @@ const VERDICT_KEYS: Record<string, TranslationKeys> = {
 
 /* Statuses the backend has settled: 'pending' rows are pre-inserted at run
    creation and 'running' is still in flight, so neither counts as progress. */
-const DECIDED_STATUSES = new Set(['pass', 'fail', 'error']);
+const DECIDED_STATUSES = new Set(['pass', 'partial', 'fail', 'error']);
 
 const CORRECTION_CATEGORY_KEYS: Record<string, TranslationKeys> = {
   spelling: 'com_docvalidator_corr_cat_spelling',
@@ -128,6 +128,28 @@ function roleDisplayName(
 ): string {
   const nameKey = ROLE_NAME_KEYS[key];
   return nameKey ? localize(nameKey) : label || key;
+}
+
+/** Reference-docx layout: sections numbered 1, 2… in first-seen order (the
+    service already returns rows sorted by `position`), criteria as N.M. */
+function groupBySection<T>(
+  items: T[],
+  sectionOf: (item: T) => string | null | undefined,
+): Array<{ section: string | null; items: T[] }> {
+  const groups: Array<{ section: string | null; items: T[] }> = [];
+  const indexByKey = new Map<string, number>();
+  for (const item of items) {
+    const section = sectionOf(item)?.trim() || null;
+    const key = section ?? '';
+    let at = indexByKey.get(key);
+    if (at == null) {
+      at = groups.length;
+      indexByKey.set(key, at);
+      groups.push({ section, items: [] });
+    }
+    groups[at].items.push(item);
+  }
+  return groups;
 }
 
 /** Fallback name when the export sends no Content-Disposition (service md path). */
@@ -372,75 +394,186 @@ function RunPanel({
         <p className="text-sm text-text-secondary">{localize('com_docvalidator_report_empty')}</p>
       )}
       {results.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full table-fixed text-left text-sm">
-            <thead className="border-b border-border-medium text-xs text-text-secondary">
-              <tr>
-                <th className="w-3/4 px-2 py-2 font-medium">
-                  {localize('com_docvalidator_criterion')}
-                </th>
-                <th className="w-1/4 px-2 py-2 font-medium">
-                  {localize('com_docvalidator_result')}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-light">
-              {results.map((entry) => {
-                const bad = /fail|error|reject|несоотв|наруш/i.test(entry.status);
-                const ok = !bad && /pass|ok|соотв|принят/i.test(entry.status);
-                const verdictKey = VERDICT_KEYS[entry.status];
-                return (
-                  <tr key={entry.criterion_id}>
-                    <td className="break-words px-2 py-3 text-text-primary">
-                      <div>{entry.criterion_title ?? `#${entry.criterion_id}`}</div>
-                      {entry.evidence_quote && (
-                        <div className="mt-1 text-xs italic text-text-secondary">
-                          …{entry.evidence_quote}…
-                        </div>
-                      )}
-                      {entry.status === 'fail' && entry.defect_quote && (
-                        <div className="mt-1 text-xs text-status-error">
-                          {localize('com_docvalidator_defect')} {entry.defect_quote}
-                        </div>
-                      )}
-                      {(bad || entry.status === 'error') && entry.recommendation && (
-                        <div className="mt-1 text-xs text-text-secondary">
-                          {localize('com_docvalidator_recommendation')} {entry.recommendation}
-                        </div>
-                      )}
-                      {entry.judge_status && (
-                        <span
-                          className={cn(
-                            'mt-1 inline-block rounded-full border border-border-light px-2 py-0.5 text-[11px]',
-                            entry.judge_status === 'overturn'
-                              ? 'text-status-error'
-                              : 'text-text-muted',
-                          )}
-                          title={entry.judge_comment ?? undefined}
-                        >
-                          {entry.judge_status === 'overturn'
-                            ? localize('com_docvalidator_judge_overturned')
-                            : localize('com_docvalidator_judge', {
-                                status: entry.judge_status,
-                              })}
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      className={cn(
-                        'break-words px-2 py-3',
-                        bad && 'text-status-error',
-                        ok && 'text-status-success',
-                        !bad && !ok && 'text-text-secondary',
-                      )}
-                    >
-                      {verdictKey ? localize(verdictKey) : entry.status}
-                    </td>
-                  </tr>
+        <div className="flex flex-col gap-4">
+          <div className="overflow-x-auto">
+            <table className="w-full table-fixed text-left text-sm">
+              <thead className="border-b border-border-medium text-xs text-text-secondary">
+                <tr>
+                  <th className="w-12 px-2 py-2 font-medium">
+                    {localize('com_docvalidator_col_num')}
+                  </th>
+                  <th className="w-[22%] px-2 py-2 font-medium">
+                    {localize('com_docvalidator_col_item')}
+                  </th>
+                  <th className="w-20 px-2 py-2 font-medium">
+                    {localize('com_docvalidator_col_doc')}
+                  </th>
+                  <th className="w-[22%] px-2 py-2 font-medium">
+                    {localize('com_docvalidator_col_requirement')}
+                  </th>
+                  <th className="w-28 px-2 py-2 font-medium">
+                    {localize('com_docvalidator_col_status')}
+                  </th>
+                  <th className="px-2 py-2 font-medium">
+                    {localize('com_docvalidator_col_comment')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-light">
+                {groupBySection(results, (entry) => entry.criterion_section).map(
+                  (group, sectionIndex) => (
+                    <Fragment key={group.section ?? 'no-section'}>
+                      <tr className="bg-surface-secondary" data-testid="docvalidator-section-row">
+                        <td colSpan={6} className="px-2 py-2 font-semibold text-text-primary">
+                          {sectionIndex + 1}{' '}
+                          {group.section ?? localize('com_docvalidator_no_section')}
+                        </td>
+                      </tr>
+                      {group.items.map((entry, itemIndex) => {
+                        const bad = entry.status === 'fail' || entry.status === 'error';
+                        const ok = entry.status === 'pass';
+                        const verdictKey = VERDICT_KEYS[entry.status];
+                        const judged =
+                          entry.judge_status != null && entry.judge_status !== 'skipped';
+                        return (
+                          <tr key={entry.criterion_id}>
+                            <td className="px-2 py-3 align-top text-xs tabular-nums text-text-muted">
+                              {sectionIndex + 1}.{itemIndex + 1}
+                            </td>
+                            <td className="break-words px-2 py-3 align-top text-text-primary">
+                              {entry.criterion_title ?? `#${entry.criterion_id}`}
+                            </td>
+                            <td className="break-words px-2 py-3 align-top">
+                              {entry.doc_role ? (
+                                <span className="inline-block rounded-full border border-border-light px-2 py-0.5 text-[11px] text-text-secondary">
+                                  {roleDisplayName(localize, entry.doc_role)}
+                                </span>
+                              ) : (
+                                <span className="text-text-muted">—</span>
+                              )}
+                            </td>
+                            <td className="break-words px-2 py-3 align-top text-text-secondary">
+                              {entry.criterion_description || entry.criterion_title || '—'}
+                            </td>
+                            <td
+                              className={cn(
+                                'break-words px-2 py-3 align-top',
+                                bad && 'text-status-error',
+                                ok && 'text-status-success',
+                                !bad && !ok && 'text-text-secondary',
+                              )}
+                            >
+                              {verdictKey ? localize(verdictKey) : entry.status}
+                            </td>
+                            <td className="break-words px-2 py-3 align-top text-text-secondary">
+                              <div className="flex flex-col gap-1">
+                                {entry.evidence_quote && (
+                                  <div className="italic">…{entry.evidence_quote}…</div>
+                                )}
+                                {entry.defect_quote && (
+                                  <div className="text-status-error">
+                                    {localize('com_docvalidator_defect')} {entry.defect_quote}
+                                  </div>
+                                )}
+                                {entry.recommendation && (
+                                  <div>
+                                    {localize('com_docvalidator_recommendation')}{' '}
+                                    {entry.recommendation}
+                                  </div>
+                                )}
+                                {judged && (
+                                  <span
+                                    className={cn(
+                                      'inline-block w-fit rounded-full border border-border-light px-2 py-0.5 text-[11px]',
+                                      entry.judge_status === 'overturn'
+                                        ? 'text-status-error'
+                                        : 'text-text-muted',
+                                    )}
+                                  >
+                                    {entry.judge_status === 'overturn'
+                                      ? localize('com_docvalidator_judge_overturned')
+                                      : localize('com_docvalidator_judge', {
+                                          status: entry.judge_status,
+                                        })}
+                                  </span>
+                                )}
+                                {judged && entry.judge_comment && (
+                                  <div className="text-xs">{entry.judge_comment}</div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
+                  ),
+                )}
+              </tbody>
+            </table>
+          </div>
+          {finished && (
+            <div data-testid="docvalidator-run-summary">
+              <SectionTitle>{localize('com_docvalidator_summary_title')}</SectionTitle>
+              {(() => {
+                const summaryGroups = groupBySection(
+                  results.filter((entry) => entry.status === 'fail' || entry.status === 'partial'),
+                  (entry) => entry.criterion_section,
                 );
-              })}
-            </tbody>
-          </table>
+                if (summaryGroups.length === 0) {
+                  return (
+                    <p className="text-sm text-text-secondary">
+                      {localize('com_docvalidator_no_findings')}
+                    </p>
+                  );
+                }
+                const allSections = groupBySection(results, (entry) => entry.criterion_section);
+                return (
+                  <ul className="flex flex-col gap-3">
+                    {summaryGroups.map((group) => {
+                      const sectionIndex = allSections.findIndex(
+                        (candidate) => candidate.section === group.section,
+                      );
+                      return (
+                        <li key={group.section ?? 'no-section'} className="flex flex-col gap-1">
+                          <div className="text-sm font-semibold text-text-primary">
+                            {sectionIndex + 1}{' '}
+                            {group.section ?? localize('com_docvalidator_no_section')}
+                          </div>
+                          {group.items.map((entry, itemIndex) => {
+                            const position =
+                              allSections[sectionIndex].items.findIndex(
+                                (candidate) => candidate.criterion_id === entry.criterion_id,
+                              ) + 1;
+                            const note =
+                              entry.recommendation ||
+                              entry.defect_quote ||
+                              localize('com_docvalidator_no_findings');
+                            return (
+                              <div
+                                key={entry.criterion_id}
+                                className="flex gap-2 text-sm text-text-secondary"
+                              >
+                                <span className="flex-shrink-0 text-xs tabular-nums text-text-muted">
+                                  {sectionIndex + 1}.{position > 0 ? position : itemIndex + 1}
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="text-text-primary">
+                                    {entry.criterion_title ?? `#${entry.criterion_id}`}
+                                  </span>
+                                  {' — '}
+                                  {note}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                );
+              })()}
+            </div>
+          )}
         </div>
       )}
     </Panel>
@@ -1004,7 +1137,6 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
   const [docIds, setDocIds] = useAtom(state.docIds);
   const [roles, setRoles] = useAtom(state.roles);
   const [profileKey, setProfileKey] = useAtom(state.profileKey);
-  const [llmMode, setLlmMode] = useAtom(state.llmMode);
   const [runId, setRunId] = useAtom(state.runId);
   const setQa = useSetAtom(state.qa);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1229,10 +1361,10 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
       }
     }
     createRunMutation.mutate(
-      { profile_key: profileKey, documents, llm_mode: llmMode },
+      { profile_key: profileKey, documents, llm_mode: 'no_thinking' },
       { onSuccess: (run) => setRunId(run.id) },
     );
-  }, [canStart, createRunMutation, docIds, llmMode, profileKey, roles, setRunId]);
+  }, [canStart, createRunMutation, docIds, profileKey, roles, setRunId]);
 
   const runError = createRunMutation.error as { response?: { data?: { error?: string } } } | null;
 
@@ -1464,20 +1596,6 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
                   {localize('com_docvalidator_start_action')}
                 </Button>
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <Label htmlFor="dv-deep-mode">{localize('com_docvalidator_deep_mode')}</Label>
-                  <span className="text-xs text-text-muted">
-                    {localize('com_docvalidator_deep_mode_hint')}
-                  </span>
-                </div>
-                <Switch
-                  id="dv-deep-mode"
-                  checked={llmMode === 'reasoning'}
-                  onCheckedChange={(checked) => setLlmMode(checked ? 'reasoning' : 'no_thinking')}
-                  aria-label={localize('com_docvalidator_deep_mode')}
-                />
-              </div>
               {runError?.response?.data?.error && (
                 <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
                   <AlertCircle className="size-4" aria-hidden="true" />
@@ -1497,7 +1615,7 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
           )}
 
           {readyDocs.length > 0 && (
-            <CorrectionPanel userId={userId} llmMode={llmMode} readyDocs={readyDocs} />
+            <CorrectionPanel userId={userId} llmMode="no_thinking" readyDocs={readyDocs} />
           )}
 
           {selectedProfile && (
@@ -1528,28 +1646,43 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
                       </p>
                     )}
                     {criteria.length > 0 && (
-                      <ol className="flex flex-col gap-2">
-                        {criteria.map((criterion, index) => (
-                          <li
-                            key={criterion.id}
-                            className="rounded-md border border-border-light bg-surface-primary px-3 py-2"
-                          >
-                            <div className="flex items-baseline gap-2">
-                              <span className="text-xs tabular-nums text-text-muted">
-                                {index + 1}
-                              </span>
-                              <span className="text-sm font-medium text-text-primary">
-                                {criterion.title}
-                              </span>
+                      <div className="flex flex-col gap-3">
+                        {groupBySection(criteria, (criterion) => criterion.section).map(
+                          (group, sectionIndex) => (
+                            <div
+                              key={group.section ?? 'no-section'}
+                              className="flex flex-col gap-2"
+                            >
+                              <div className="text-sm font-semibold text-text-primary">
+                                {sectionIndex + 1}{' '}
+                                {group.section ?? localize('com_docvalidator_no_section')}
+                              </div>
+                              <ol className="flex flex-col gap-2">
+                                {group.items.map((criterion, itemIndex) => (
+                                  <li
+                                    key={criterion.id}
+                                    className="rounded-md border border-border-light bg-surface-primary px-3 py-2"
+                                  >
+                                    <div className="flex items-baseline gap-2">
+                                      <span className="text-xs tabular-nums text-text-muted">
+                                        {sectionIndex + 1}.{itemIndex + 1}
+                                      </span>
+                                      <span className="text-sm font-medium text-text-primary">
+                                        {criterion.title}
+                                      </span>
+                                    </div>
+                                    {criterion.description && (
+                                      <p className="mt-1 pl-5 text-xs text-text-secondary">
+                                        {criterion.description}
+                                      </p>
+                                    )}
+                                  </li>
+                                ))}
+                              </ol>
                             </div>
-                            {criterion.description && (
-                              <p className="mt-1 pl-5 text-xs text-text-secondary">
-                                {criterion.description}
-                              </p>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
+                          ),
+                        )}
+                      </div>
                     )}
                   </AccordionContent>
                 </AccordionItem>

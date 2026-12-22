@@ -54,6 +54,7 @@ export interface DvRunResult {
   criterion_title?: string;
   status: string;
   criterion_description?: string | null;
+  criterion_section?: string | null;
   doc_role?: string | null;
   page_reference?: string | null;
   evidence_quote?: string | null;
