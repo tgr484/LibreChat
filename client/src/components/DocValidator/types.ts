@@ -13,6 +13,10 @@ export interface DvDocument {
   file_type: string;
   conversion_status: DvConversionStatus;
   conversion_error?: string | null;
+  /** Зеркало MDdoc-job'а во время распознавания (stages queued|parsing|recognizing|assembling). */
+  conv_stage?: string | null;
+  conv_pages_done?: number | null;
+  conv_pages_total?: number | null;
   page_count?: number | null;
   page_unit?: string | null;
   source?: string;
@@ -112,6 +116,9 @@ export interface DvPreviewDocument {
   document_id: number;
   filename: string;
   conversion_status: string;
+  conv_stage?: string | null;
+  conv_pages_done?: number | null;
+  conv_pages_total?: number | null;
   roles: DvPreviewRole[];
 }
 

@@ -135,6 +135,52 @@ function roleDisplayName(
   return nameKey ? localize(nameKey) : label || key;
 }
 
+/** Rough remaining time from polling samples of a monotonic counter: speed =
+    Δdone/Δtime over the last samples, ETA = (total-done)/speed. Null until two
+    samples show actual movement — guessing from zero progress would be noise. */
+function useEtaSeconds(
+  done: number | null | undefined,
+  total: number | null | undefined,
+  busy: boolean,
+): number | null {
+  const samples = useRef<Array<{ t: number; done: number }>>([]);
+  const lastDone = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!busy) {
+      samples.current = [];
+      lastDone.current = undefined;
+      return;
+    }
+    const current = done ?? 0;
+    if (lastDone.current !== current) {
+      samples.current.push({ t: Date.now(), done: current });
+      if (samples.current.length > 8) {
+        samples.current.shift();
+      }
+      lastDone.current = current;
+    }
+  }, [busy, done]);
+
+  if (!busy || done == null || total == null || total <= 0 || samples.current.length < 2) {
+    return null;
+  }
+  const first = samples.current[0];
+  const last = samples.current[samples.current.length - 1];
+  const elapsed = (last.t - first.t) / 1000;
+  const progressed = last.done - first.done;
+  if (elapsed <= 0 || progressed <= 0) {
+    return null;
+  }
+  const secondsLeft = (total - done) / (progressed / elapsed);
+  return secondsLeft > 0 ? Math.round(secondsLeft) : null;
+}
+
+function formatEta(localize: ReturnType<typeof useLocalize>, seconds: number): string {
+  return seconds < 60
+    ? localize('com_docvalidator_eta_seconds', { n: Math.max(5, Math.round(seconds)) })
+    : localize('com_docvalidator_eta_minutes', { n: Math.max(1, Math.round(seconds / 60)) });
+}
+
 /** Reference-docx layout: sections numbered 1, 2… in first-seen order (the
     service already returns rows sorted by `position`), criteria as N.M. */
 function groupBySection<T>(
@@ -203,6 +249,8 @@ function DocRow({
   filename,
   roles,
   selected,
+  pagesDone,
+  pagesTotal,
   onToggle,
   onRemove,
 }: {
@@ -211,11 +259,15 @@ function DocRow({
   filename?: string;
   roles: DvProfileRole[];
   selected: string[];
+  pagesDone?: number | null;
+  pagesTotal?: number | null;
   onToggle: (id: number, roleKey: string) => void;
   onRemove: (id: number) => void;
 }) {
   const localize = useLocalize();
   const ready = status === 'done';
+  const converting = status != null && isBusy(status);
+  const eta = useEtaSeconds(pagesDone, pagesTotal, converting);
   /* Only `page_count` is missing from the package preview: fetch the document
      once when conversion is done — the preview already polls the status, so a
      per-row poll would be N+1 requests per tick. */
@@ -237,6 +289,29 @@ function DocRow({
               </span>
             )}
           </div>
+          {converting && (
+            <div className="mt-1 flex items-center gap-2 text-xs text-text-secondary">
+              {pagesTotal != null && pagesTotal > 0 ? (
+                <>
+                  <Progress
+                    value={Math.min(100, Math.round(((pagesDone ?? 0) / pagesTotal) * 100))}
+                    className="h-1.5 w-24"
+                    aria-label={localize('com_docvalidator_status_converting')}
+                  />
+                  <span className="tabular-nums">
+                    {pagesDone ?? 0}/{pagesTotal} {localize('com_docvalidator_pages')}
+                  </span>
+                </>
+              ) : (
+                <Spinner className="size-3" />
+              )}
+              {eta != null && (
+                <span className="text-text-muted">
+                  {localize('com_docvalidator_eta_left', { time: formatEta(localize, eta) })}
+                </span>
+              )}
+            </div>
+          )}
         </div>
         <button
           type="button"
@@ -304,6 +379,12 @@ function RunPanel({
     navigate('/c/new');
   }, [localize, navigate, run, setMcpValues, setPendingText]);
 
+  /* Hooks before the early return: ETA over polling samples of the settled
+     criterion counter (same trick as the per-document recognition progress). */
+  const runCompleted = run?.results?.filter((entry) => DECIDED_STATUSES.has(entry.status)).length;
+  const runBusy = run != null && isBusy(run.status);
+  const runEta = useEtaSeconds(runCompleted, criteriaCount, runBusy);
+
   if (!run) {
     return null;
   }
@@ -311,7 +392,7 @@ function RunPanel({
   const cancellable = isBusy(run.status);
   const cancelError = cancelMutation.error as { response?: { data?: { error?: string } } } | null;
   const results = run.results ?? [];
-  const completed = results.filter((entry) => DECIDED_STATUSES.has(entry.status)).length;
+  const completed = runCompleted ?? 0;
   const percent =
     criteriaCount && criteriaCount > 0
       ? Math.min(100, Math.round((completed / criteriaCount) * 100))
@@ -387,8 +468,15 @@ function RunPanel({
           <div className="flex items-center justify-between text-xs text-text-secondary">
             <span>{localize('com_docvalidator_run_progress')}</span>
             {criteriaCount != null && criteriaCount > 0 ? (
-              <span>
-                {completed} / {criteriaCount}
+              <span className="flex items-center gap-2">
+                <span>
+                  {completed} / {criteriaCount}
+                </span>
+                {runEta != null && (
+                  <span className="text-text-muted">
+                    {localize('com_docvalidator_eta_left', { time: formatEta(localize, runEta) })}
+                  </span>
+                )}
               </span>
             ) : null}
           </div>
@@ -1500,6 +1588,8 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
                       id={id}
                       status={previewDoc?.conversion_status}
                       filename={previewDoc?.filename}
+                      pagesDone={previewDoc?.conv_pages_done}
+                      pagesTotal={previewDoc?.conv_pages_total}
                       roles={selectedProfile?.roles ?? []}
                       selected={roles[id] ?? []}
                       onToggle={handleToggleRole}
