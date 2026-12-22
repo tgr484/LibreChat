@@ -112,6 +112,11 @@ const CORRECTION_STATE_KEYS: Record<string, TranslationKeys> = {
 
 const CORRECTION_CATEGORIES = ['spelling', 'punctuation', 'logic'] as const;
 
+/* UI-решение: модуль исправлений и выбор профиля скрыты (один флоу валидации).
+   Код сохранён — флаги возвращают блоки без переписывания. */
+const SHOW_CORRECTION_MODULE = false;
+const SHOW_PROFILE_PICKER = false;
+
 /* The service's classifier keys get full display names here (`kp` is the work
    schedule, not "commercial offer"); anything else falls back to the service
    label. */
@@ -1545,11 +1550,34 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
                   })}
                 </p>
               )}
+              <div className="mt-4 flex flex-col items-start gap-2">
+                <Button
+                  type="button"
+                  variant="submit"
+                  size="sm"
+                  disabled={!canStart}
+                  onClick={startValidation}
+                  data-testid="docvalidator-start-run"
+                >
+                  {createRunMutation.isLoading ? (
+                    <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <CheckCircle2 className="mr-1.5 size-4" aria-hidden="true" />
+                  )}
+                  {localize('com_docvalidator_start_action')}
+                </Button>
+                {runError?.response?.data?.error && (
+                  <p className="inline-flex items-center gap-1.5 text-sm text-status-error">
+                    <AlertCircle className="size-4" aria-hidden="true" />
+                    {runError.response.data.error}
+                  </p>
+                )}
+              </div>
             </Panel>
           )}
 
           {/* Without documents the profile picker and start button are dead UI. */}
-          {docIds.length > 0 && (
+          {docIds.length > 0 && SHOW_PROFILE_PICKER && (
             <Panel>
               <SectionTitle>{localize('com_docvalidator_start')}</SectionTitle>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
@@ -1573,27 +1601,7 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
                     ))}
                   </select>
                 </div>
-                <Button
-                  type="button"
-                  variant="submit"
-                  size="sm"
-                  disabled={!canStart}
-                  onClick={startValidation}
-                >
-                  {createRunMutation.isLoading ? (
-                    <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 className="mr-1.5 size-4" aria-hidden="true" />
-                  )}
-                  {localize('com_docvalidator_start_action')}
-                </Button>
               </div>
-              {runError?.response?.data?.error && (
-                <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
-                  <AlertCircle className="size-4" aria-hidden="true" />
-                  {runError.response.data.error}
-                </p>
-              )}
               {packageBlocked && (
                 <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-status-error">
                   <AlertCircle className="size-4 flex-shrink-0" aria-hidden="true" />
@@ -1606,7 +1614,7 @@ function DocValidatorWorkspace({ userId }: { userId: string }) {
             </Panel>
           )}
 
-          {readyDocs.length > 0 && (
+          {SHOW_CORRECTION_MODULE && readyDocs.length > 0 && (
             <CorrectionPanel userId={userId} llmMode="no_thinking" readyDocs={readyDocs} />
           )}
 
