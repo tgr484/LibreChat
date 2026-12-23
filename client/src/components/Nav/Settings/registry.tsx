@@ -18,6 +18,7 @@ import {
 import DisplayUsernameMessages from '../SettingsTabs/Account/DisplayUsernameMessages';
 import ConversationModeSwitch from '../SettingsTabs/Speech/ConversationModeSwitch';
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
+import FestiveSnowfallToggle from '../SettingsTabs/General/FestiveSnowfallToggle';
 import LangfuseConnection from '../SettingsTabs/Integrations/LangfuseConnection';
 import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
 import ImportConversations from '../SettingsTabs/Data/ImportConversations';
@@ -113,6 +114,14 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_nav_week_start',
     keywords: ['week', 'calendar', 'sunday', 'monday'],
     Component: WeekStartSelector,
+  },
+  {
+    id: 'festiveSnowfall',
+    tab: GENERAL,
+    section: 'appearance',
+    labelKey: 'com_nav_festive_snowfall',
+    keywords: ['snow', 'new year', 'holiday', 'winter', 'decoration', 'celebration'],
+    Component: FestiveSnowfallToggle,
   },
   // General · Layout
   {

@@ -9,6 +9,7 @@ import {
   RequestPasswordReset,
 } from '~/components/Auth';
 import { MarketplaceProvider } from '~/components/Agents/MarketplaceContext';
+import FestiveSnowfall from '~/components/System/FestiveSnowfall';
 import AgentMarketplace from '~/components/Agents/Marketplace';
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
@@ -27,6 +28,7 @@ const AuthLayout = () => (
     <WithRum>
       <Outlet />
     </WithRum>
+    <FestiveSnowfall />
     <ApiErrorWatcher />
   </AuthContextProvider>
 );
@@ -48,6 +50,11 @@ const loadInsightsView = () =>
 
 const loadDocValidatorView = () =>
   import('~/components/DocValidator').then((m) => ({
+    Component: m.default,
+  }));
+
+const loadMCPServiceView = () =>
+  import('~/components/MCPServices/View').then((m) => ({
     Component: m.default,
   }));
 
@@ -168,6 +175,10 @@ export const router = createBrowserRouter(
             {
               path: 'docvalidator',
               lazy: loadDocValidatorView,
+            },
+            {
+              path: 'services/:serviceId?',
+              lazy: loadMCPServiceView,
             },
             {
               path: 'skills/new',

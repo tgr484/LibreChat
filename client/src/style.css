@@ -2677,6 +2677,35 @@ html[data-input-modality='keyboard']
   background-color: rgb(var(--surface-dialog));
 }
 
+/* New Year snowfall (Dec 15 – Jan 15). The flake glyphs are colored from the
+   `--text-secondary` role by the component, so both themes keep the snow
+   visible without hard-coded colors. Each flake carries its own `--snow-drift`
+   so identical keyframes produce different paths. */
+@keyframes festive-snowfall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+  }
+  100% {
+    transform: translate3d(var(--snow-drift, 0px), 110vh, 0) rotate(360deg);
+  }
+}
+
+.festive-snowflake {
+  position: absolute;
+  top: 0;
+  line-height: 1;
+  animation-name: festive-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-snowfall {
+    display: none;
+  }
+}
+
 /* ask_user_question popover <-> chat-card morph (view transition) */
 ::view-transition-group(ask-question),
 ::view-transition-old(ask-question),

@@ -1,5 +1,6 @@
 const accessPermissions = require('./accessPermissions');
 const assistants = require('./assistants');
+const avance = require('./avance');
 const categories = require('./categories');
 const dochub = require('./dochub');
 const docvalidator = require('./docvalidator');
@@ -88,6 +89,7 @@ module.exports = {
   categories,
   dochub,
   docvalidator,
+  avance,
   staticRoute,
   accessPermissions,
 };

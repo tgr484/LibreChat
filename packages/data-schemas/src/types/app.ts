@@ -6,6 +6,7 @@ import type {
   TCustomConfig,
   TDochubConfig,
   TDocvalidatorConfig,
+  TAvanceConfig,
   TThinkingConfig,
   TMemoryConfig,
   EModelEndpoint,
@@ -67,6 +68,8 @@ export interface AppConfig {
   dochub?: TDochubConfig;
   /** DocValidator integration configuration */
   docvalidator?: TDocvalidatorConfig;
+  /** AvanceReportService (АО-1) transparent-proxy configuration */
+  avance?: TAvanceConfig;
   /** Reasoning on demand: the per-message thinking classifier */
   thinking?: TThinkingConfig;
   /** Summarization configuration */
